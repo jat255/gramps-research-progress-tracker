@@ -26,6 +26,8 @@ Sign in to the local Gramps instance and open Research Progress in Settings → 
 
 The local development loader takes a loopback URL. `npm run build` produces the standalone module and its manifest in `dist/` for a future mirror test. A self-hosted mirror, account roles, and production proxy settings still need validation before deployment. [Gramps Web SDK](https://raw.githubusercontent.com/gramps-project/gramps-web/v26.12.0/plugins/sdk/README.md)
 
+The optional local replica lives in the Git-ignored `.test-data/current/` directory. Use a working copy of `tree/` for a test Gramps instance and mount `media/` read-only. The database and media stay local.
+
 ## How the trial scores a person
 
 - **Vitals missing**, **Vitals recorded**, and **Vitals cited** show the lowest state among assessed vital events. The counts track identified pedigree positions and unique ancestors separately.
