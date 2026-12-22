@@ -1,0 +1,17 @@
+{
+  "name": "gramps-research-progress",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/bundle.js",
+    "dev": "node scripts/bundle.js --serve",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "lit": "3.3.3"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

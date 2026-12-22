@@ -1,0 +1,7 @@
+{
+  "key": "research-progress",
+  "name": "Research Progress",
+  "description": "Find gaps in the vital records and evidence for your ancestors.",
+  "version": "0.1.0",
+  "pluginApi": "1.0"
+}
