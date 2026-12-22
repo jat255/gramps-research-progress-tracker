@@ -102,8 +102,8 @@ export function vitalChecklist(person, families, events) {
     }
     if (family.father_handle !== person.handle && family.mother_handle !== person.handle) continue
     const item = check('Marriage', family.event_ref_list ?? [], 'Marriage', {family})
-    if (item.state === 'missing' && family.relationship !== 'Married') {
-      item.state = family.relationship === 'Unmarried' ? 'excluded' : 'review'
+    if (item.state === 'missing' && family.type !== 'Married') {
+      item.state = family.type === 'Unmarried' ? 'excluded' : 'review'
     }
     items.push(item)
   }

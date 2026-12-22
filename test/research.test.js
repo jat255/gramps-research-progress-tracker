@@ -47,8 +47,8 @@ test('designated birth beats an earlier alternate, proxy death is marked, and fa
     event_ref_list: [ref('alternate'), ref('birth'), ref('burial'), ref('witness', 'Witness')],
   })
   const items = vitalChecklist(root, byHandle([
-    family('married', 'root', '', '', {relationship: 'Married', event_ref_list: [ref('marriage', 'Family')]}),
-    family('unmarried', 'root', '', '', {relationship: 'Unmarried'}),
+    family('married', 'root', '', '', {type: 'Married', event_ref_list: [ref('marriage', 'Family')]}),
+    family('unmarried', 'root', '', '', {type: 'Unmarried'}),
   ]), byHandle([
     {handle: 'alternate', type: 'Birth', profile: {date: '1901'}},
     {handle: 'birth', type: 'Birth', profile: {date: 'about 1900'}, citation_list: ['citation']},
@@ -102,4 +102,12 @@ test('uses batched visible records and does not expand an omitted parent', async
 test('distinguishes a failed API read from an absent record', async () => {
   await assert.rejects(loadResearch(async () => ({error: true}), 'root', 1), /could not load/)
   assert.equal(await loadResearch(async () => ({data: []}), 'root', 1), null)
+})
+
+test('a family marked Married without a marriage event has an actionable gap', () => {
+  const root = person('root', {family_list: ['married']})
+  const checklist = vitalChecklist(root, byHandle([
+    family('married', 'root', '', '', {type: 'Married'}),
+  ]), byHandle([]))
+  assert.equal(checklist.items.find(item => item.label === 'Marriage').state, 'missing')
 })
