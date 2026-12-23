@@ -1,0 +1,24 @@
+{
+  "plugins": [
+    {
+      "id": "jat255/gramps-research-progress-tracker",
+      "key": "research-progress",
+      "name": "Progress Tracking",
+      "description": "Find gaps in the vital records and evidence for your ancestors.",
+      "versions": [
+        {
+          "version": "0.1.1",
+          "pluginApi": "1.0",
+          "sha": "34f9882f435479e2e3826ed125da9958a8621371",
+          "sha256": "cc8abba25fd076c3be663c6fa3a0e583ac98638e03d0e4ca2a74bfa25c5da4da"
+        },
+        {
+          "version": "0.1.0",
+          "pluginApi": "1.0",
+          "sha": "01730badccb2dcaaa66847b0aea4a960f0e13a51",
+          "sha256": "047438141555f39ada0f51db8f6724c72c12fcb298b81cb96765332d63746295"
+        }
+      ]
+    }
+  ]
+}
