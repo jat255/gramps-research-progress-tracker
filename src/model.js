@@ -62,7 +62,7 @@ export function buildPedigree(root, depth, people, families) {
 const score = {missing: 0, recorded: 1, cited: 2}
 const bands = ['Vitals missing', 'Needs citation', 'Vitals cited']
 
-export function vitalChecklist(person, families, events, {likelyLiving = false, citations = new Map()} = {}) {
+export function vitalChecklist(person, families, events, {citations = new Map()} = {}) {
   function check(label, refs, eventType, {preferred, proxies = [], family, unknownReason} = {}) {
     const unique = [...new Set(refs.map(ref => ref.ref).filter(Boolean))]
     const visible = unique.map(handle => events.get(handle)).filter(Boolean)
@@ -90,19 +90,16 @@ export function vitalChecklist(person, families, events, {likelyLiving = false, 
   }
 
   const personalRefs = (person.event_ref_list ?? []).filter(ref => ref.role === 'Primary' || !ref.role)
-  const death = check('Death', personalRefs, 'Death', {
-    preferred: person.event_ref_list?.[person.death_ref_index]?.ref,
-    proxies: ['Burial', 'Cremation'],
-    unknownReason: 'No death or burial is visible. Check whether a death record applies.',
-  })
   const items = [
     check('Birth', personalRefs, 'Birth', {
       preferred: person.event_ref_list?.[person.birth_ref_index]?.ref,
       proxies: ['Baptism', 'Christening'],
     }),
-    likelyLiving && death.state === 'review'
-      ? {...death, state: 'excluded', reason: 'Gramps estimates this person is living.'}
-      : death,
+    check('Death', personalRefs, 'Death', {
+      preferred: person.event_ref_list?.[person.death_ref_index]?.ref,
+      proxies: ['Burial', 'Cremation'],
+      unknownReason: 'No death or burial is visible, and visible records do not establish whether a death record applies.',
+    }),
   ]
   const familyRefs = [...new Set(person.family_list ?? [])]
   for (const handle of familyRefs) {

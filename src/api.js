@@ -19,15 +19,6 @@ async function collect(apiGet, type, handles, seen, records, profile) {
   }
 }
 
-async function isLikelyLiving(apiGet, handle) {
-  try {
-    const {data, error} = await apiGet(`/api/living/${encodeURIComponent(handle)}`)
-    return !error && data?.living === true
-  } catch {
-    return false
-  }
-}
-
 export async function loadResearch(apiGet, rootId, depth) {
   const [root] = await list(apiGet, 'people', {gramps_id: rootId, profile: 'self'}, {allowNotFound: true})
   if (!root) return null
@@ -62,18 +53,6 @@ export async function loadResearch(apiGet, rootId, depth) {
   const checklists = new Map([...people].map(([handle, person]) => [
     handle, vitalChecklist(person, families, events, {citations}),
   ]))
-  const needsEstimate = [...people.values()].filter(person =>
-    checklists.get(person.handle).items.some(item => item.label === 'Death' && item.state === 'review')
-  )
-  // Gramps exposes the living estimate one person at a time.
-  const estimateBatchSize = 6
-  for (let index = 0; index < needsEstimate.length; index += estimateBatchSize) {
-    await Promise.all(needsEstimate.slice(index, index + estimateBatchSize).map(async person => {
-      if (await isLikelyLiving(apiGet, person.handle)) {
-        checklists.set(person.handle, vitalChecklist(person, families, events, {likelyLiving: true, citations}))
-      }
-    }))
-  }
   return {root, rows, checklists, citations}
 }
 

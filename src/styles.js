@@ -249,6 +249,7 @@ export const styles = css`
   .legend, .checklist { list-style: none; padding: 0; }
   .legend { gap: .35rem; }
   .legend li { padding: .12rem .45rem; background: var(--status-bg, var(--research-tile)); color: var(--status-ink, var(--research-ink)); border-radius: .2rem; font-size: .78rem; }
+  .legend li[data-band='Beyond known parents'] { color: var(--research-ink); }
   .detail {
     margin-top: .75rem;
     padding: .75rem;
