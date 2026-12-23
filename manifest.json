@@ -2,6 +2,6 @@
   "key": "research-progress",
   "name": "Progress Tracking",
   "description": "Find gaps in the vital records and evidence for your ancestors.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "pluginApi": "1.0"
 }

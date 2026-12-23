@@ -18,14 +18,14 @@ const beyondKnown = 'Beyond known parents'
 const gapNames = {missing: 'Parent not recorded', unavailable: 'Details unavailable', review: 'Parent link needs review'}
 const itemStates = {
   missing: {label: 'Missing', icon: mdiCloseCircleOutline},
-  recorded: {label: 'Recorded', icon: mdiTextBoxOutline},
+  recorded: {label: 'Needs citation', icon: mdiTextBoxOutline},
   cited: {label: 'Cited', icon: mdiCheckCircleOutline},
   unavailable: {label: 'Details unavailable', icon: mdiHelpCircleOutline},
   review: {label: 'Needs review', icon: mdiAlertCircleOutline},
   excluded: {label: 'Does not apply', icon: mdiMinusCircleOutline},
 }
 const bandSymbols = {
-  'Done': '✓', 'Vitals missing': '', 'Vitals recorded': '', 'Vitals cited': '',
+  'Done': '✓', 'Vitals missing': '', 'Needs citation': '', 'Vitals cited': '',
   'Needs review': '!', 'Unresolved parent': '?',
 }
 const recordIcons = {person: mdiAccount, family: mdiAccountMultiple, event: mdiCalendar, citation: mdiBookmark}

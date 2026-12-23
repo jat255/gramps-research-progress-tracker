@@ -60,7 +60,7 @@ test('designated birth beats an earlier alternate, proxy death is marked, and fa
     {handle: 'citation', media_list: [{ref: 'scan'}]},
     {handle: 'same-citation', media_list: [{ref: 'marriage-scan'}]},
   ])})
-  assert.equal(items.band, 'Vitals recorded')
+  assert.equal(items.band, 'Needs citation')
   assert.equal(items.cited, 2)
   assert.equal(items.applicable, 3)
   assert.equal(items.items[0].event.handle, 'birth')

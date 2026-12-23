@@ -60,7 +60,7 @@ export function buildPedigree(root, depth, people, families) {
 }
 
 const score = {missing: 0, recorded: 1, cited: 2}
-const bands = ['Vitals missing', 'Vitals recorded', 'Vitals cited']
+const bands = ['Vitals missing', 'Needs citation', 'Vitals cited']
 
 export function vitalChecklist(person, families, events, {likelyLiving = false, citations = new Map()} = {}) {
   function check(label, refs, eventType, {preferred, proxies = [], family, unknownReason} = {}) {

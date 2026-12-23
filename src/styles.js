@@ -240,7 +240,7 @@ export const styles = css`
     --status-color: var(--status-ink);
   }
   [data-band='Vitals missing'], .item-status[data-state='missing'] { --status-tone: var(--research-missing); }
-  [data-band='Vitals recorded'], .item-status[data-state='recorded'] { --status-tone: var(--research-recorded); }
+  [data-band='Needs citation'], .item-status[data-state='recorded'] { --status-tone: var(--research-recorded); }
   [data-band='Vitals cited'], .item-status[data-state='cited'] { --status-tone: var(--research-cited); }
   [data-band='Needs review'], .item-status[data-state='review'] { --status-tone: var(--research-review); }
   [data-band='Unresolved parent'], .item-status[data-state='excluded'], .item-status[data-state='unavailable'] {

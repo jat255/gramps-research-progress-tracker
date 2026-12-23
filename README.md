@@ -32,7 +32,7 @@ The optional local replica lives in the Git-ignored `.test-data/current/` direct
 
 ## How the trial scores a person
 
-- **Vitals missing**, **Vitals recorded**, and **Vitals cited** show the lowest state among assessed vital events. The counts track identified pedigree positions and unique ancestors separately.
+- **Vitals missing**, **Needs citation**, and **Vitals cited** show the lowest state among assessed vital events. The counts track identified pedigree positions and unique ancestors separately.
 - A vital event counts as cited when at least one citation attached to the event has its own media attachments. The checklist shows the spouse for each visible union, plus the source, locator, and media count for each citation when visible. Review flags call out missing places, unknown marriage status, differing event entries, proxy evidence, and unavailable records.
 - The chart follows visible parent links marked Birth. Adoptive, unclassified, and conflicting parent links are surfaced for review. Unreached generations above a missing parent stay blank.
 - The checklist uses designated birth and death events when available and reads marriages from families. If Gramps estimates a person is living, a missing death record does not apply. When applicability remains uncertain, the checklist keeps death open for review outside the vital count. It also flags unknown marriage applicability and shows established exclusions separately. When visible alternate entries disagree, the checklist links to them.
