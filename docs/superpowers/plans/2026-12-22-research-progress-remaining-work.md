@@ -50,11 +50,29 @@ This table records the state when the plan was written. See Implementation statu
 
 **Files** — `src/model.js` for `vitalChecklist(person, families, events)` and pedigree rules, `src/api.js` if the rubric needs additional permission-filtered fields, `src/plugin.js` and `src/styles.js` for presentation, and `test/research.test.js`.
 
-- [ ] Hand-score the well-researched Taillon line and a sparse branch before comparing them with the plugin. Include a missing parent, proxy or conflicting evidence, multiple unions, a known-living person, and a person with no recorded union. Record expected band, denominator, flags, and next action for each sample. Review the suggested actions with Josh.
-- [ ] Close discrepancies against the original scope. Confirm which available evidence can establish living status before excluding death. If the session exposes no reliable signal, leave applicability unresolved and show why. Keep marriage unknown for an unclassified union or absent union data. Show established exclusions outside the denominator. Test a marriage shared by both partners, a second union, and date/place gaps or uncertainty.
-- [ ] Make each chart state recognizable without color and keep the keyboard list and chart in agreement. Show the provenance of proxy events and identify conflicts for review. Check that the visible date and place retain the tree’s uncertainty and that evidence summaries link to the correct records.
-- [ ] On the working copy, follow one sparse-branch gap from chart to record and choose a concrete next action. Make a local Gramps edit to a repeated ancestor and refresh. Both positions must show the updated checklist, the unique-person count must count the person once, and a missing parent must yield one actionable frontier per unresolved link without invented ancestors.
-- [x] Run `npm test` and `npm run build`. Record the branch review and any scoring decisions in the README without copying private data.
+- [x] Hand-score the well-researched Taillon line and a sparse branch before comparing them with the plugin. Include a missing parent, proxy or conflicting evidence, multiple unions, a known-living person, and a person with no recorded union. Record expected band, denominator, flags, and next action for each sample. Review the suggested actions with Josh.
+- [x] Close discrepancies against the original scope. Confirm which available evidence can establish living status before excluding death. If the session exposes no reliable signal, leave applicability unresolved and show why. Keep marriage unknown for an unclassified union or absent union data. Show established exclusions outside the denominator. Test a marriage shared by both partners, a second union, and date/place gaps or uncertainty.
+- [x] Provide status labels for individuals and status counts for grouped chart ranges. Keep the keyboard list and chart in agreement. Show the provenance of proxy events and identify conflicts for review. Check that the visible date and place retain the tree’s uncertainty and that evidence summaries link to the correct records.
+- [x] On the working copy, follow one sparse-branch gap from chart to record and choose a concrete next action. Make a local Gramps edit to a repeated ancestor and refresh. Both positions must show the updated checklist, the unique-person count must count the person once, and a missing parent must yield one actionable frontier per unresolved link without invented ancestors.
+- [x] Run `npm test` and `npm run build`. Record the branch review and any scoring decisions in the plan without copying private data.
+
+#### Local rubric review
+
+The local Gramps working copy matched these hand scores. The sample descriptions omit names and record IDs.
+
+| Sample | Expected band | Cited / assessed | Review flags | Suggested next action |
+| --- | --- | --- | --- | --- |
+| Well-documented line | Vitals cited | 3 / 3 | None | No action |
+| Two recorded marriages | Needs citation | 2 / 4 | None | Find or attach a birth citation with media |
+| Baptism as a birth proxy | Needs citation | 1 / 3 | Proxy event, place missing | Find or attach a citation with media for the baptism |
+| Second marriage event missing | Vitals missing | 0 / 3 | Death applicability unknown | Look for a marriage record for the second union |
+| First union unclassified | Needs citation | 0 / 3 | Marriage applicability unknown | Find or attach a birth citation with media, then verify the first union’s status |
+| Sparse branch with no recorded union | Vitals missing | 0 / 1 | Death and marriage applicability unknown | Look for the child’s birth registration for evidence of the missing parent |
+| Confirmed living, birth and marriage uncited | Needs citation | 0 / 2 | Death applicability unknown to the session | Find or attach a birth citation with media |
+| Confirmed living, marriage uncited | Needs citation | 1 / 2 | Death applicability unknown to the session | Find or attach a marriage citation with media |
+| Confirmed deceased, death cited | Needs citation | 1 / 3 | Birth place missing | Find or attach a birth citation with media |
+
+Josh confirmed the recommended actions for the missing parent, baptism proxy, missing second marriage record, and unclassified union. In the local browser check, a sparse-branch gap opened the correct child record. Editing a temporary ancestor’s birth evidence in the working copy and refreshing updated both pedigree positions. The chart counted four unique ancestors across five identified positions and offered one actionable missing-parent position. The temporary records were removed after verification. The [storage proposal](../../research-storage.md) describes evidence review and task persistence.
 
 ### Task 3 — Rehearse mirror installation, consent, and updates
 
@@ -95,7 +113,7 @@ This table records the state when the plan was written. See Implementation statu
 
 ## Execution order
 
-The first release and mirror rehearsal have been completed. Finish the remaining verification and research-session review, then complete Map Stories acceptance and deployment. Validate the storage and sync contract before implementing persistent research workflows.
+The first release, mirror rehearsal, and research-session review are complete. Finish the remaining verification, then complete Map Stories acceptance and deployment. Validate the storage and sync contract before implementing persistent research workflows.
 
 ## Implementation status
 
@@ -104,7 +122,7 @@ Updated after the v0.1.1 rollout. Unchecked items include partially completed wo
 | Task | Result |
 | --- | --- |
 | 1. Lookup and session isolation | Root 404 and request-failure regressions are implemented. Container rehearsals with synthetic records covered owner and guest visibility and sign-out during a pending chart load. A second rehearsal used the Gramps frontend and API, signed the owner out while a private source response was held, then loaded the guest session in the same browser. The restricted person, source, locator and link were absent, and the ancestor count changed from 2 to 1. The guest session was established with tokens obtained from the Gramps login endpoint. The reusable synthetic browser regression runs with `npm run test:browser`; set `CHROME_PATH` if needed. |
-| 2. Read-only rubric | Local hand scores matched for a well-documented branch, proxy evidence, uncited events, and multiple unions. A synthetic refresh test verified repeated positions and the missing-parent frontier. When the visible data cannot establish that a death record applies, the checklist leaves it open for review. Josh’s research-session feedback is pending. |
+| 2. Read-only rubric | The [local rubric review](#local-rubric-review) records the hand scores, two confirmed living samples, one confirmed deceased comparison, and Josh’s approval of the suggested actions. Gramps’ living estimate can be positive with insufficient date evidence, so the checklist keeps death applicability open when the session cannot establish it. Browser checks verified chart status labels and counts, keyboard selection, and event and citation links. A sparse gap opened the correct child record in the working copy. A temporary Gramps edit updated both positions for a shared ancestor, with four unique ancestors across five positions and one missing-parent frontier. |
 | 3. Mirror rehearsal | Installed and updated through a local mirror. Consent, withdrawal, rollback, altered and unavailable releases, role controls, record links, and media cache headers were checked. See the [release runbook](../../plugin-release.md). |
 | 4. Release | Local release and rollback were rehearsed. Production v0.1.0 and v0.1.1 were published through the same-origin mirror, and deployment notes record public artifact and installed-plugin checks. Josh reported that Tree Owner access, guest privacy, checklist links, and Done → reload → Reopen work in production. The full production consent and proxy/cache smoke-test matrix is not documented here. |
 | 5. Map Stories | Implemented in the sibling repository, where plugin work remains uncommitted. The normal local mirror installation opened an existing story and verified chapter navigation, owner and guest media visibility, and offline map fallback. The standalone reader passed its browser and production-policy suites. Complete remaining parity and recovery checks and live deployment before switching users. |

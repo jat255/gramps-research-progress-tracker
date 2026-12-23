@@ -117,7 +117,6 @@ test('loads, selects, changes root, and handles missing and failed records', asy
     const url = new URL(path, window.location)
     const kind = url.pathname.split('/')[2]
     if (fail) return {error: 'unavailable'}
-    if (kind === 'living') return {data: {living: false}}
     const handles = url.searchParams.get('handles')?.split(',')
     return {data: (records[kind] ?? []).filter(record => handles ? handles.includes(record.handle) : record.gramps_id === url.searchParams.get('gramps_id'))}
   }
@@ -279,10 +278,13 @@ test('next-step messages distinguish citation and review needs', async () => {
   const person = {handle: 'root', gramps_id: 'I1'}
   view.selected = {key: '', person}
   view.result = {checklists: new Map()}
+  view.spouses = new Map([['spouse', {profile: {name_display: 'Sam Example'}}]])
   const scenarios = [
     [{label: 'Birth', state: 'recorded', event: {citation_list: ['citation']}}, /Attach media/],
     [{label: 'Birth', state: 'recorded', event: {}}, /Find or attach a citation/],
     [{label: 'Birth', state: 'recorded', review: true}, /Find or attach a citation/],
+    [{label: 'Birth', state: 'recorded', proxy: true, event: {type: 'Baptism'}}, /citation with media for baptism/],
+    [{label: 'Marriage', state: 'missing', spouseHandle: 'spouse'}, /union with Sam Example/],
     [{label: 'Birth', state: 'cited', review: true}, /Review the differing/],
     [{label: 'Birth', state: 'cited', missingPlace: true}, /Find the place/],
     [{label: 'Death', state: 'review', reason: 'Check applicability'}, /Check applicability/],
@@ -624,13 +626,13 @@ test('ignores replaced requests after loading and after an error', async t => {
   view.rootId = 'I1'
   view.depth = 1
   let release
-  view.appState = {apiGet: async path => path.startsWith('/api/living/')
+  view.appState = {apiGet: async path => path.startsWith('/api/events/')
     ? new Promise(resolve => { release = resolve })
-    : {data: [{handle: 'p', gramps_id: 'I1'}]}}
+    : {data: [{handle: 'p', gramps_id: 'I1', event_ref_list: [{ref: 'birth'}]}]}}
   const loading = view.load()
   while (!release) await Promise.resolve()
   view.request = Symbol('newer')
-  release({data: {living: false}})
+  release({data: []})
   assert.equal(await loading, false)
   assert.equal(view.result, undefined)
   let fail

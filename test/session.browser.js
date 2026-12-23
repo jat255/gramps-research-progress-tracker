@@ -56,7 +56,6 @@ try {
     const api = role => async path => {
       const url = new URL(path, location.origin)
       const kind = url.pathname.split('/')[2]
-      if (kind === 'living') return {data: {living: false}}
       if (kind === 'sources' && role === 'owner') {
         return new Promise(resolve => { window.releaseEvidence = () => resolve({data: [{handle: 'source', title: 'Private source'}]}) })
       }
@@ -111,13 +110,11 @@ try {
     window.failChart = false
     window.failWrite = false
     window.failEvidence = false
-    window.living = false
     const apiGet = async path => {
       const url = new URL(path, location.origin)
       const [, , kind, id] = url.pathname.split('/')
       if (window.failChart && kind === 'families') return {error: 'Unavailable'}
       if (window.failEvidence && kind === 'sources') return {error: 'Unavailable'}
-      if (kind === 'living') return {data: {living: window.living}}
       if (kind === 'people' && id) return {data: structuredClone(records.people.find(person => person.handle === id)), etag: '"1"'}
       const handles = url.searchParams.get('handles')?.split(',')
       return {data: structuredClone((records[kind] ?? []).filter(record => handles ? handles.includes(record.handle) : record.gramps_id === url.searchParams.get('gramps_id')))}
@@ -135,7 +132,13 @@ try {
   await page.waitForFunction(() => window.view.result?.root?.gramps_id === 'I1' && !window.view.loading)
   const main = page.locator('research-progress-overview main')
   assert.match(await main.innerText(), /1 \/ 2\s+ancestor positions identified/)
-  await main.getByRole('button', {name: /Sam Parent\./}).first().click()
+  const chartCell = main.getByRole('region', {name: 'Ancestor chart'}).getByRole('button', {name: /Sam Parent\./})
+  const branchCell = main.getByRole('navigation', {name: 'Path from root'}).getByRole('button', {name: /Sam Parent\./})
+  assert.equal(await chartCell.getAttribute('aria-label'), await branchCell.getAttribute('aria-label'))
+  assert.equal(await chartCell.locator('.status-symbol').count(), 0)
+  assert.equal(await branchCell.locator('.status-symbol').count(), 0)
+  await branchCell.press('Enter')
+  assert.equal(await chartCell.getAttribute('aria-pressed'), 'true')
   const detail = main.getByRole('region', {name: 'Vital record checklist'})
   await detail.getByText('Synthetic register').waitFor()
   assert.match(await detail.innerText(), /Page 42/)
@@ -181,20 +184,24 @@ try {
   await main.getByRole('button', {name: /Gen\. 1\. Sam Parent/}).click()
   await main.getByRole('region', {name: 'Vital record checklist'}).getByRole('heading', {name: 'Sam Parent'}).waitFor()
   assert.equal(new URL(page.url()).searchParams.get('selected'), '0')
-  await main.getByRole('button', {name: /Gen\. 8\. Positions 1–4/}).click()
+  const grouped = main.getByRole('button', {name: /Gen\. 8\. Positions 1–4/})
+  assert.match(await grouped.getAttribute('aria-label'), /Vitals missing: 1.*Unresolved parent: 1|Unresolved parent: 1.*Vitals missing: 1/)
+  assert.match(await grouped.getAttribute('aria-label'), /Beyond known parents: 2/)
+  const patterns = await grouped.locator('span').evaluateAll(spans => spans.map(span => getComputedStyle(span).backgroundImage))
+  assert.deepEqual(patterns, ['none', 'none', 'none'])
+  await grouped.press('Enter')
   const range = main.getByRole('region', {name: 'Generation 8'})
   await range.waitFor()
-  assert.match(await range.innerText(), /unresolved/)
+  assert.match(await range.innerText(), /Unresolved parent: 1/)
   assert.equal(new URL(page.url()).searchParams.get('range'), '8:0')
   await main.getByRole('button', {name: 'I3', exact: true}).click()
   assert.equal(new URL(page.url()).searchParams.get('line'), '00')
   await main.getByRole('button', {name: 'Whole tree'}).click()
   assert.equal(new URL(page.url()).searchParams.get('line'), 'all')
-  await page.evaluate(() => { window.living = true })
   await main.getByRole('button', {name: 'Refresh chart'}).click()
-  await page.waitForFunction(() => window.view.result && !window.view.loading && window.view.result.checklists.get('parent').excluded > 0)
+  await page.waitForFunction(() => window.view.result && !window.view.loading)
   await main.getByRole('button', {name: /Gen\. 1\. Sam Parent/}).click()
-  assert.match(await detail.innerText(), /Gramps estimates this person is living/)
+  assert.match(await detail.innerText(), /visible records do not establish whether a death record applies/)
   await exerciseRecordVariants(page, main)
   await exerciseChartControls(page, main)
   await exerciseSessionChanges(page, main)

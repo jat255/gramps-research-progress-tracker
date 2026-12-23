@@ -19,7 +19,7 @@ export async function exerciseRecordVariants(page, main) {
       death_ref_index: 2,
       attribute_list: [{type: 'Research Progress: Completion', value: 'Done'}],
     }
-    const birth = {handle: 'baptism', type: 'Baptism', profile: {date: '1891', place_name: 'Example'}, citation_list: ['cite', 'no-media', 'hidden']}
+    const birth = {handle: 'baptism', gramps_id: 'E1', type: 'Baptism', profile: {date: 'about 1891', place_name: 'Possibly Example Township'}, citation_list: ['cite', 'no-media', 'hidden']}
     const death = {handle: 'death', type: 'Death', place: 'place', citation_list: ['cite']}
     const spouse = {handle: 'spouse', gramps_id: 'I2', profile: {name_display: 'Synthetic Spouse'}}
     const records = {
@@ -33,14 +33,13 @@ export async function exerciseRecordVariants(page, main) {
         {handle: 'unrelated'},
         {handle: 'self', father_handle: 'root', mother_handle: 'root', type: 'Married', event_ref_list: [{ref: 'marriage'}]},
       ],
-      events: [birth, death, {handle: 'alternate', type: 'Christening', date: {text: '1892'}}, {handle: 'marriage', type: 'Marriage', citation_list: ['cite'], profile: {place_name: 'Example'}}],
-      citations: [{handle: 'cite', media_list: [{}], source_handle: 'unlisted'}, {handle: 'no-media'}],
+      events: [birth, death, {handle: 'alternate', gramps_id: 'E2', type: 'Christening', date: {text: '1892'}}, {handle: 'marriage', type: 'Marriage', citation_list: ['cite'], profile: {place_name: 'Example'}}],
+      citations: [{handle: 'cite', gramps_id: 'C1', media_list: [{}], source_handle: 'unlisted'}, {handle: 'no-media'}],
     }
     window.recordVariants = {root, birth, death, records}
     const apiGet = async path => {
       const url = new URL(path, location.origin)
       const kind = url.pathname.split('/')[2]
-      if (kind === 'living') throw new Error('Estimate unavailable')
       if (kind === 'people' && url.searchParams.get('gramps_id') === 'missing') return {error: 'Missing', errorDetail: {status: 404}}
       if (kind === 'people' && window.failSpouse && !url.searchParams.has('gramps_id')) return {error: 'Unavailable'}
       const handles = url.searchParams.get('handles')?.split(',')
@@ -56,15 +55,28 @@ export async function exerciseRecordVariants(page, main) {
   assert.match(await main.locator('.root-control').innerText(), /Alex Morgan Example Jr \(1890–1892\)/)
   await main.getByRole('button', {name: /Conflicting birth-parent links/}).first().waitFor()
   for (const message of [
-    'Review the differing birth entries.', 'Baptism used as a proxy', '1892', 'Place details unavailable',
+    'Review the differing birth entries.', 'Baptism used as a proxy', 'about 1891', 'Possibly Example Township',
+    '1892', 'Place details unavailable', 'Date not recorded',
     'Source details unavailable', 'Citation details unavailable', 'Family recorded as unmarried.',
     'Check the status of this union.', '✓ Done',
   ]) assert.match(await detail.innerText(), new RegExp(message))
+  const birthItem = detail.locator('.checklist-item').first()
+  await page.evaluate(() => { window.navPath = null })
+  for (const [label, path] of [
+    ['Open event in Gramps', 'event/E1'],
+    ['Open alternate event in Gramps', 'event/E2'],
+    ['Open citation', 'citation/C1'],
+  ]) {
+    await birthItem.getByRole('button', {name: label, exact: true}).click()
+    assert.equal(await page.evaluate(() => window.navPath), path)
+  }
 
   const refresh = async expected => {
     await main.getByRole('button', {name: 'Refresh chart'}).click()
     await detail.locator('p').filter({hasText: expected}).first().waitFor()
   }
+  await page.evaluate(() => { window.recordVariants.birth.citation_list = ['no-media'] })
+  await refresh('Attach media to a citation for baptism.')
   await page.evaluate(() => {
     const {root, records, birth} = window.recordVariants
     root.parent_family_list = ['alternate-parents']
@@ -119,7 +131,16 @@ export async function exerciseRecordVariants(page, main) {
   await page.evaluate(() => {
     window.recordVariants.root.event_ref_list.pop()
   })
-  await refresh('No death or burial is visible. Check whether a death record applies.')
+  await refresh('No death or burial is visible, and visible records do not establish whether a death record applies.')
+  await page.evaluate(() => {
+    const {records, root} = window.recordVariants
+    const union = records.families.find(family => family.handle === 'union')
+    union.type = 'Married'
+    union.event_ref_list = []
+    root.family_list.push('unmarried')
+  })
+  await refresh('Look for a marriage record for the union with Synthetic Spouse.')
+  assert.match(await detail.innerText(), /1 of 2 assessed vital events cited\s*· 1 excluded/)
 
   await openChart(page, '?root=missing&generations=1')
   await main.getByRole('alert').getByText('No visible person matches that Gramps ID.').waitFor()
@@ -154,7 +175,6 @@ export async function exerciseChartControls(page, main) {
     }))
     const apiGet = async path => {
       const url = new URL(path, location.origin)
-      if (url.pathname.startsWith('/api/living/')) return {error: 'Estimate unavailable'}
       const handles = url.searchParams.get('handles')?.split(',')
       const records = url.pathname.includes('/families/') ? families : people
       return {data: records.filter(record => handles ? handles.includes(record.handle) : record.gramps_id === url.searchParams.get('gramps_id'))}
@@ -220,11 +240,9 @@ export async function exerciseSessionChanges(page, main) {
     const mountedView = window.view
     const view = new mountedView.constructor()
     view.active = true
-    const person = {handle: 'root', gramps_id: 'I1'}
+    const person = {handle: 'root', gramps_id: 'I1', event_ref_list: [{ref: 'birth'}]}
     const permissions = {canEdit: true, canViewPrivate: true}
-    const apiGet = async path => path.startsWith('/api/living/')
-      ? {data: {living: false}}
-      : {data: [person], etag: '"1"'}
+    const apiGet = async () => ({data: [person], etag: '"1"'})
     const app = {apiGet, permissions, dbInfo: {database: {id: 'first'}}}
     const chart = location.pathname
     const checks = {}
@@ -253,15 +271,15 @@ export async function exerciseSessionChanges(page, main) {
     mountedView.appState = undefined
 
     // Finish an in-flight chart after the host moves off the plugin route.
-    let finishEstimate
-    view.appState = {...app, apiGet: path => path.startsWith('/api/living/')
-      ? new Promise(resolve => { finishEstimate = resolve })
+    let finishEvents
+    view.appState = {...app, apiGet: path => path.startsWith('/api/events/')
+      ? new Promise(resolve => { finishEvents = resolve })
       : apiGet(path)}
     history.replaceState(null, '', chart + '?root=I1&generations=1&selected=')
     const restoring = view.restoreView({reload: true})
-    await waitForRequest(() => finishEstimate, 'living estimate')
+    await waitForRequest(() => finishEvents, 'event batch')
     history.replaceState(null, '', '/person/I1')
-    finishEstimate({data: {living: false}})
+    finishEvents({data: []})
     await restoring
     checks.obsoleteUrl = location.pathname
     checks.obsoleteSelection = view.selected
@@ -273,11 +291,11 @@ export async function exerciseSessionChanges(page, main) {
 
     // Stop an old load while its last API call is pending.
     history.replaceState(null, '', chart + '?root=I1&generations=1')
-    finishEstimate = undefined
+    finishEvents = undefined
     const loading = view.load()
-    await waitForRequest(() => finishEstimate, 'replacement living estimate')
+    await waitForRequest(() => finishEvents, 'replacement event batch')
     view.request = Symbol('replacement')
-    finishEstimate({data: {living: false}})
+    finishEvents({data: []})
     checks.staleResult = await loading
 
     // Completion conflicts are retried with a fresh revision when the initial write fails.

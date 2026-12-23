@@ -139,12 +139,12 @@ test('keeps unresolved death and marriage applicability outside the vital count'
   assert.equal(checklist.cited, 1)
   assert.equal(checklist.needsReview, true)
   assert.deepEqual(checklist.items.slice(1).map(item => [item.label, item.state, item.reason]), [
-    ['Death', 'review', 'No death or burial is visible. Check whether a death record applies.'],
+    ['Death', 'review', 'No death or burial is visible, and visible records do not establish whether a death record applies.'],
     ['Marriage', 'review', 'No marriage or established exclusion is visible.'],
   ])
 })
 
-test('excludes death only when Gramps indicates the person is likely living', async () => {
+test('does not infer living status from a missing death or from the Gramps estimate', async () => {
   const root = person('root', {parent_family_list: ['parents'], family_list: ['married']})
   const {apiGet} = fixtures({
     people: [root, person('unknown'), person('deceased', {event_ref_list: [ref('death')]})],
@@ -155,17 +155,16 @@ test('excludes death only when Gramps indicates the person is likely living', as
   const research = await loadResearch(async path => {
     if (!path.startsWith('/api/living/')) return apiGet(path)
     lookups.push(path)
-    if (path === '/api/living/root') return {data: {living: true}}
-    throw new Error('Living estimate unavailable')
+    return {data: {living: true}}
   }, 'root', 1)
   const checklist = research.checklists.get('root')
-  assert.equal(checklist.items.find(item => item.label === 'Death').state, 'excluded')
-  assert.equal(checklist.excluded, 1)
+  assert.equal(checklist.items.find(item => item.label === 'Death').state, 'review')
+  assert.equal(checklist.excluded, 0)
   assert.equal(checklist.applicable, 2)
-  assert.equal(checklist.needsReview, false)
+  assert.equal(checklist.needsReview, true)
   assert.equal(research.checklists.get('unknown').items.find(item => item.label === 'Death').state, 'review')
   assert.equal(research.checklists.get('deceased').items.find(item => item.label === 'Death').state, 'recorded')
-  assert.deepEqual(lookups.sort(), ['/api/living/root', '/api/living/unknown'])
+  assert.deepEqual(lookups, [])
 })
 
 test('marks an unavailable family for review and still checks other unions', () => {

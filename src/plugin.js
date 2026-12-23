@@ -83,15 +83,20 @@ function readView(url) {
   }
 }
 
-function nextStep(checklist) {
+function nextStep(checklist, spouses) {
   const item = checklist.items.find(entry => entry.state === 'missing')
     ?? checklist.items.find(entry => entry.state === 'recorded')
     ?? checklist.items.find(entry => entry.review || entry.missingPlace || entry.proxy || ['review', 'unavailable'].includes(entry.state))
   if (!item) return ''
   const fact = item.label.toLowerCase()
+  const spouse = spouses?.get(item.spouseHandle)
+  if (item.state === 'missing' && spouse) return `Look for a ${fact} record for the union with ${personName(spouse)}.`
   if (item.state === 'missing') return `Look for a ${fact} record.`
-  if (item.state === 'recorded') return item.event?.citation_list?.length
-    ? `Attach media to a citation for ${fact}.` : `Find or attach a citation with media for ${fact}.`
+  if (item.state === 'recorded') {
+    const record = item.proxy ? item.event.type.toLowerCase() : fact
+    return item.event?.citation_list?.length
+      ? `Attach media to a citation for ${record}.` : `Find or attach a citation with media for ${record}.`
+  }
   if (item.review) return `Review the differing ${fact} entries.`
   if (item.missingPlace) return `Find the place for the ${fact} event.`
   if (item.state === 'review' && item.reason) return item.reason
@@ -571,11 +576,13 @@ class ResearchProgress extends LitElement {
       return slot?.person ? `${personName(slot.person)} · ${this.band(slot)}` : 'Unresolved parent'
     }
     const identified = members.length - (counts.get('Unresolved parent') ?? 0)
-    return `Positions ${(start + 1).toLocaleString()}–${(start + size).toLocaleString()} · ${identified} identified`
+    const statuses = [...counts].map(([band, count]) => `${band}: ${count}`)
+    const beyond = size - members.length
+    if (beyond) statuses.push(`${beyondKnown}: ${beyond}`)
+    return `Positions ${(start + 1).toLocaleString()}–${(start + size).toLocaleString()} · ${identified} identified · ${statuses.join(' · ')}`
   }
 
   renderRange({generation, segment}) {
-    const unresolved = segment.counts.get('Unresolved parent') ?? 0
     const pages = Math.ceil(segment.members.length / membersPerPage)
     const first = (this.rangePage - 1) * membersPerPage
     const changePage = rangePage => {
@@ -585,8 +592,7 @@ class ResearchProgress extends LitElement {
     return html`
       <section class="pedigree-panel range-detail" aria-labelledby="range-heading">
         <h2 id="range-heading">Generation ${generation}</h2>
-        <p class="range-summary">${this.segmentDescription(segment)} · ${unresolved} unresolved
-          · ${segment.size - segment.members.length} beyond known parents</p>
+        <p class="range-summary">${this.segmentDescription(segment)}</p>
         <div class="range-members">
           ${segment.members.slice(first, first + membersPerPage).map(slot => this.cell(slot, 'branch'))}
         </div>
@@ -706,7 +712,7 @@ class ResearchProgress extends LitElement {
         ${this.link('family', family, 'Open family in Gramps')}
       </section>`
     const checklist = this.result.checklists.get(person.handle)
-    const step = nextStep(checklist)
+    const step = nextStep(checklist, this.spouses)
     return html`
       <section class="detail" aria-label="Vital record checklist">
         <div class="detail-heading">
