@@ -8,7 +8,9 @@
     "dev": "node scripts/bundle.js --serve",
     "test": "node --test test/*.test.js",
     "screenshots": "npm run build && node scripts/screenshots.js",
-    "test:browser": "npm run build && node test/session.browser.js"
+    "test:browser": "npm run build && node test/session.browser.js",
+    "test:coverage": "node --experimental-test-coverage --test-coverage-include=\"src/**/*.js\" --test-coverage-include-all --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test test/*.test.js",
+    "test:browser:coverage": "node scripts/bundle.js --coverage && BROWSER_COVERAGE=1 node test/session.browser.js"
   },
   "dependencies": {
     "@mdi/js": "7.4.47",
@@ -16,6 +18,7 @@
   },
   "devDependencies": {
     "esbuild": "0.28.2",
+    "monocart-coverage-reports": "^3.3.2",
     "playwright-core": "^1.66.1"
   }
 }

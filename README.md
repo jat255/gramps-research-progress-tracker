@@ -25,7 +25,9 @@ npm run build
 npm run dev
 ```
 
-Run `npm run test:browser` to check session isolation with synthetic records in headless Chrome. Set `CHROME_PATH` if the browser is installed outside the path described above.
+With Node 26, run `npm run test:coverage` for the Node test report. Run `npm run test:browser:coverage` for a source-mapped Chromium report in `coverage/browser/index.html`. CI runs both reports and the build on pushes and pull requests, summarizes coverage on the Actions run, and uploads the browser report as an artifact. On same-repository pull requests with write access, CI also updates a single coverage comment. The browser report excludes dependencies and includes untested source files. It requires 100% coverage for bytes, statements, branches, functions, and lines, both overall and per source file. The Node report separately requires 100% lines, branches, and functions. Coverage measures execution, and source maps can make browser figures approximate.
+
+Run `npm run test:browser` to exercise the plugin in headless Chrome with a synthetic host session. It covers session isolation, pedigree and evidence display, research completion, root navigation, and error recovery. Set `CHROME_PATH` if the browser is installed outside the path described above. These browser tests use simulated API responses; they do not replace integration testing against a disposable Gramps Web instance.
 
 Add these settings to the local Gramps Web frontend's `config.js`, alongside any existing settings.
 

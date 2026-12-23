@@ -168,6 +168,18 @@ test('excludes death only when Gramps indicates the person is likely living', as
   assert.deepEqual(lookups.sort(), ['/api/living/root', '/api/living/unknown'])
 })
 
+test('marks an unavailable family for review and still checks other unions', () => {
+  const root = person('root', {family_list: ['hidden', 'visible']})
+  const families = byHandle([family('visible', 'root', 'spouse', '', {type: 'Married'})])
+  const checklist = vitalChecklist(root, families, byHandle([]))
+
+  assert.deepEqual(checklist.items.filter(item => item.label === 'Marriage').map(item => item.state), [
+    'unavailable', 'missing',
+  ])
+  assert.equal(checklist.needsReview, true)
+  assert.equal(checklist.applicable, 2)
+})
+
 test('uses the same marriage evidence for both partners and counts exclusions separately', () => {
   const options = {family_list: ['together', 'unmarried']}
   const first = person('first', options)
@@ -280,4 +292,40 @@ test('groups generation 15 into bounded ranges without treating unreachable posi
   assert.equal(line.segments[0].start, 16384)
   assert.equal(line.segments[0].size, 128)
   assert.deepEqual(line.segments[0].members, [other])
+})
+
+test('surfaces hidden family and event records and uncertain union relationships', () => {
+  const root = person('root', {parent_family_list: ['missing'], family_list: ['unrelated', 'unknown'], event_ref_list: [ref('invisible')]})
+  const families = byHandle([family('unrelated', 'other', '', ''), family('unknown', 'root', 'spouse', '', {type: 'Unknown'})])
+  const rows = buildPedigree(root, 1, byHandle([root]), families)
+  assert.deepEqual(rows[1].map(slot => slot.state), ['unavailable', 'unavailable'])
+  const checklist = vitalChecklist(root, families, byHandle([]))
+  assert.equal(checklist.items[0].state, 'unavailable')
+  assert.equal(checklist.items[1].state, 'unavailable')
+  assert.equal(checklist.items[2].state, 'review')
+  assert.equal(checklist.items[2].reason, 'Check the status of this union.')
+  assert.equal(checklist.band, 'Needs review')
+})
+
+test('flags unclassified parent relationships and uses proxy event dates', () => {
+  const root = person('root', {parent_family_list: ['f'], birth_ref_index: 0, death_ref_index: 1, event_ref_list: [ref('baptism'), ref('burial')]})
+  const families = byHandle([family('f', 'parent', '', 'root', {child_ref_list: [{ref: 'root'}]})])
+  assert.equal(buildPedigree(root, 1, byHandle([root]), families)[1][0].reason, 'Parent relationship needs review')
+  const checklist = vitalChecklist(root, families, byHandle([{handle: 'baptism', type: 'Baptism', date: {text: '1900'}}, {handle: 'burial', type: 'Burial'}]))
+  assert.equal(checklist.items[0].proxy, true)
+  assert.equal(checklist.items[1].proxy, true)
+})
+
+test('handles person writes with no attributes and write errors without status', async () => {
+  const p = person('root')
+  const app = {apiGet: async () => ({data: p, etag: '"1"'}), apiPut: async () => ({error: 'failed'})}
+  assert.deepEqual(await setResearchDone(app, 'root', false), [])
+  await assert.rejects(setResearchDone(app, 'root', true), /could not be saved/)
+})
+
+test('loads unclassified primary event references', async () => {
+  const root = person('root', {event_ref_list: [{ref: 'birth'}]})
+  const {apiGet} = fixtures({people: [root], events: [{handle: 'birth', type: 'Birth'}]})
+  const result = await loadResearch(apiGet, 'root', 1)
+  assert.equal(result.checklists.get('root').items[0].event.handle, 'birth')
 })
