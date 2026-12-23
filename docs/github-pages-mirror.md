@@ -30,8 +30,10 @@ The workflow tests and builds the tagged commit, adds `manifest.json` and
 `plugin.js` under the plugin ID and full source commit SHA, and updates the
 mirror index. It preserves older artifacts and `withdrawn.json`. It then
 requests a Pages build explicitly because pushes made with the workflow token
-do not trigger a Pages build automatically. If the build request fails after
-the push, rerun the workflow for the same release.
+do not trigger a Pages build automatically. The workflow then checks that the
+public index advertises the release and that Pages serves the expected manifest
+and bundle. If the build request or verification fails after the push, rerun the
+workflow for the same release.
 
 After publishing, fetch the index, withdrawal list, and both files for each
 advertised version over HTTPS. Send the Gramps Web origin in the `Origin`

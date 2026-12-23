@@ -1,3 +1,5 @@
+// Add a tagged build from dist/ to a checked-out gh-pages mirror. Preserve the
+// withdrawal list and published artifacts, and allow retries with identical files.
 import {createHash} from 'node:crypto'
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'

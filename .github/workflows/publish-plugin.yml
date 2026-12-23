@@ -51,7 +51,38 @@ jobs:
             git push origin HEAD:gh-pages
           fi
       - name: Request a Pages build
+        id: pages
         env:
           GH_TOKEN: ${{ github.token }}
         # A push using GITHUB_TOKEN does not trigger a branch-based Pages build.
-        run: gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" --jq .status
+        run: |
+          pages_url=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .html_url)
+          gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" --jq .status
+          echo "url=${pages_url%/}" >> "$GITHUB_OUTPUT"
+      - name: Verify the public release
+        timeout-minutes: 12
+        env:
+          PAGES_URL: ${{ steps.pages.outputs.url }}
+        run: |
+          revision=$(git rev-parse HEAD)
+          release_path="$GITHUB_REPOSITORY/$revision"
+          expected=$(jq -ce --arg id "$GITHUB_REPOSITORY" --arg sha "$revision" \
+            '.plugins[] | select(.id == $id) | .versions[] | select(.sha == $sha)' mirror/index.json)
+          download=$(mktemp)
+          trap 'rm -f "$download"' EXIT
+
+          for ((attempt = 1; attempt <= 60; attempt++)); do
+            if curl --fail --silent --max-time 10 "$PAGES_URL/index.json" -o "$download" &&
+                jq -e --arg id "$GITHUB_REPOSITORY" --argjson expected "$expected" \
+                  'any(.plugins[] | select(.id == $id) | .versions[]; . == $expected)' "$download" > /dev/null &&
+                curl --fail --silent --max-time 10 "$PAGES_URL/$release_path/manifest.json" -o "$download" &&
+                cmp -s "mirror/$release_path/manifest.json" "$download" &&
+                curl --fail --silent --max-time 10 "$PAGES_URL/$release_path/plugin.js" -o "$download" &&
+                cmp -s "mirror/$release_path/plugin.js" "$download"; then
+              echo "Verified the public release at $PAGES_URL/$release_path/"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::The Pages mirror did not serve the expected release at $PAGES_URL/$release_path/"
+          exit 1
