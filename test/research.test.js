@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {loadEvidence, loadResearch} from '../src/api.js'
+import {isResearchDone, loadEvidence, loadResearch, loadSpouses, setResearchDone} from '../src/api.js'
 import {buildPedigree, vitalChecklist} from '../src/model.js'
+import {summarizeGeneration} from '../src/overview.js'
 
 const ref = (handle, role = 'Primary') => ({ref: handle, role})
 const person = (handle, extra = {}) => ({handle, gramps_id: handle, ...extra})
@@ -55,12 +56,16 @@ test('designated birth beats an earlier alternate, proxy death is marked, and fa
     {handle: 'burial', type: 'Burial'},
     {handle: 'witness', type: 'Death'},
     {handle: 'marriage', type: 'Marriage', citation_list: ['same-citation']},
-  ]))
+  ]), {citations: byHandle([
+    {handle: 'citation', media_list: [{ref: 'scan'}]},
+    {handle: 'same-citation', media_list: [{ref: 'marriage-scan'}]},
+  ])})
   assert.equal(items.band, 'Vitals recorded')
   assert.equal(items.cited, 2)
   assert.equal(items.applicable, 3)
   assert.equal(items.items[0].event.handle, 'birth')
   assert.equal(items.items[0].review, true)
+  assert.deepEqual(items.items[0].alternatives.map(event => event.handle), ['alternate'])
   assert.equal(items.items[1].proxy, true)
   assert.deepEqual(items.items.slice(2).map(item => item.state), ['cited', 'excluded'])
 })
@@ -85,7 +90,7 @@ test('uses batched visible records and does not expand an omitted parent', async
     people: [root, person('visible')],
     families: [family('a', 'visible', 'hidden', 'root')],
     events: [{handle: 'birth', type: 'Birth', citation_list: ['citation']}],
-    citations: [{handle: 'citation', source_handle: 'source'}],
+    citations: [{handle: 'citation', source_handle: 'source', media_list: [{ref: 'scan'}]}],
     sources: [{handle: 'source', title: 'Register'}],
   })
   const research = await loadResearch(apiGet, 'root', 2)
@@ -94,8 +99,9 @@ test('uses batched visible records and does not expand an omitted parent', async
   assert.deepEqual(calls.filter(([kind]) => kind === 'people'), [
     ['people', undefined], ['people', ['visible', 'hidden']],
   ])
-  assert.equal(calls.some(([kind]) => kind === 'citations'), false)
-  const evidence = await loadEvidence(apiGet, research.checklists.get('root').items)
+  assert.deepEqual(calls.filter(([kind]) => kind === 'citations'), [['citations', ['citation']]])
+  const evidence = await loadEvidence(apiGet, research.checklists.get('root').items, research.citations)
+  assert.deepEqual(calls.filter(([kind]) => kind === 'citations'), [['citations', ['citation']]])
   assert.equal(evidence.sources.get('source').title, 'Register')
 })
 
@@ -104,10 +110,173 @@ test('distinguishes a failed API read from an absent record', async () => {
   assert.equal(await loadResearch(async () => ({data: []}), 'root', 1), null)
 })
 
+test('treats only a root lookup returning HTTP 404 as an absent person', async () => {
+  const notFound = {error: 'Not Found', errorDetail: {status: 404}}
+  assert.equal(await loadResearch(async () => notFound, 'root', 1), null)
+  await assert.rejects(loadResearch(async () => ({
+    error: 'Server error', errorDetail: {status: 500},
+  }), 'root', 1), /could not load/)
+  await assert.rejects(loadResearch(async path => path.includes('gramps_id=')
+    ? {data: [person('root', {parent_family_list: ['family']})]}
+    : notFound, 'root', 1), /could not load/)
+})
+
 test('a family marked Married without a marriage event has an actionable gap', () => {
   const root = person('root', {family_list: ['married']})
   const checklist = vitalChecklist(root, byHandle([
     family('married', 'root', '', '', {type: 'Married'}),
   ]), byHandle([]))
   assert.equal(checklist.items.find(item => item.label === 'Marriage').state, 'missing')
+})
+
+test('keeps unresolved death and marriage applicability outside the vital count', () => {
+  const root = person('root', {event_ref_list: [ref('birth')]})
+  const checklist = vitalChecklist(root, byHandle([]), byHandle([
+    {handle: 'birth', type: 'Birth', citation_list: ['source']},
+  ]), {citations: byHandle([{handle: 'source', media_list: [{ref: 'scan'}]}])})
+  assert.equal(checklist.applicable, 1)
+  assert.equal(checklist.cited, 1)
+  assert.equal(checklist.needsReview, true)
+  assert.deepEqual(checklist.items.slice(1).map(item => [item.label, item.state, item.reason]), [
+    ['Death', 'review', 'No death or burial is visible. Check whether a death record applies.'],
+    ['Marriage', 'review', 'No marriage or established exclusion is visible.'],
+  ])
+})
+
+test('excludes death only when Gramps indicates the person is likely living', async () => {
+  const root = person('root', {parent_family_list: ['parents'], family_list: ['married']})
+  const {apiGet} = fixtures({
+    people: [root, person('unknown'), person('deceased', {event_ref_list: [ref('death')]})],
+    families: [family('parents', 'unknown', 'deceased', 'root'), family('married', 'root', '', '', {type: 'Married'})],
+    events: [{handle: 'death', type: 'Death'}],
+  })
+  const lookups = []
+  const research = await loadResearch(async path => {
+    if (!path.startsWith('/api/living/')) return apiGet(path)
+    lookups.push(path)
+    if (path === '/api/living/root') return {data: {living: true}}
+    throw new Error('Living estimate unavailable')
+  }, 'root', 1)
+  const checklist = research.checklists.get('root')
+  assert.equal(checklist.items.find(item => item.label === 'Death').state, 'excluded')
+  assert.equal(checklist.excluded, 1)
+  assert.equal(checklist.applicable, 2)
+  assert.equal(checklist.needsReview, false)
+  assert.equal(research.checklists.get('unknown').items.find(item => item.label === 'Death').state, 'review')
+  assert.equal(research.checklists.get('deceased').items.find(item => item.label === 'Death').state, 'recorded')
+  assert.deepEqual(lookups.sort(), ['/api/living/root', '/api/living/unknown'])
+})
+
+test('uses the same marriage evidence for both partners and counts exclusions separately', () => {
+  const options = {family_list: ['together', 'unmarried']}
+  const first = person('first', options)
+  const second = person('second', options)
+  const marriage = {handle: 'marriage', type: 'Marriage', citation_list: ['citation']}
+  const families = byHandle([
+    family('together', 'first', 'second', '', {event_ref_list: [ref('marriage')]}),
+    family('unmarried', 'first', 'second', '', {type: 'Unmarried'}),
+  ])
+  const events = byHandle([marriage])
+  for (const partner of [first, second]) {
+    const checklist = vitalChecklist(partner, families, events)
+    assert.equal(checklist.items[2].event, marriage)
+    assert.equal(checklist.items[2].spouseHandle, partner === first ? 'second' : 'first')
+    assert.equal(checklist.applicable, 2)
+    assert.equal(checklist.excluded, 1)
+  }
+})
+
+test('completion preserves person data and retries against the latest revision', async () => {
+  const attribute = {_class: 'Attribute', type: 'Occupation', value: 'Tailor', private: true}
+  const original = person('ancestor', {attribute_list: [attribute], note_list: ['existing']})
+  let record = original
+  let writes = 0
+  const app = {
+    async apiGet(path) {
+      assert.equal(path, '/api/people/ancestor')
+      return {data: record, etag: `"revision-${writes}:gzip"`}
+    },
+    async apiPut(path, updated, options) {
+      assert.equal(path, '/api/people/ancestor')
+      assert.equal(options.headers['If-Match'], `"revision-${writes}"`)
+      writes++
+      if (writes === 1) {
+        record = {...record, note_list: ['existing', 'concurrent']}
+        return {error: 'Conflict', errorDetail: {status: 412}}
+      }
+      assert.deepEqual(updated.note_list, ['existing', 'concurrent'])
+      assert.deepEqual(updated.attribute_list[0], attribute)
+      record = updated
+      return {data: []}
+    },
+  }
+
+  assert.equal(isResearchDone({attribute_list: await setResearchDone(app, 'ancestor', true)}), true)
+  assert.equal(writes, 2)
+  assert.equal(isResearchDone({attribute_list: await setResearchDone(app, 'ancestor', true)}), true)
+  assert.equal(writes, 2)
+  assert.deepEqual(await setResearchDone(app, 'ancestor', false), [attribute])
+  assert.equal(isResearchDone(record), false)
+  assert.deepEqual(original.attribute_list, [attribute])
+})
+
+test('completion requires a revision before writing a person', async () => {
+  const app = {
+    apiGet: async () => ({data: person('ancestor')}),
+    apiPut: () => assert.fail('A person update must have an If-Match revision'),
+  }
+  await assert.rejects(setResearchDone(app, 'ancestor', true), /could not be saved/)
+})
+
+test('scores media-backed citations, flags missing places, and resolves visible spouses by union', async () => {
+  const root = person('root', {family_list: ['union', 'other'], event_ref_list: [ref('birth'), ref('death')]})
+  const {apiGet, calls} = fixtures({
+    people: [root, person('visible-spouse')],
+    families: [
+      family('union', 'root', 'visible-spouse', '', {type: 'Married', event_ref_list: [ref('marriage')]}),
+      family('other', 'private-spouse', 'root', '', {type: 'Married'}),
+    ],
+    events: [
+      {handle: 'birth', type: 'Birth', citation_list: ['text-only']},
+      {handle: 'death', type: 'Death', place: 'restricted-place', citation_list: ['omitted-citation']},
+      {handle: 'marriage', type: 'Marriage', profile: {place_name: 'Town Hall'}, citation_list: ['text-only', 'with-media']},
+    ],
+    citations: [
+      {handle: 'text-only', source_handle: 'source', media_list: []},
+      {handle: 'with-media', media_list: [{ref: 'scan'}]},
+    ],
+    sources: [{handle: 'source', media_list: [{ref: 'source-scan'}]}],
+  })
+  const research = await loadResearch(apiGet, 'root', 1)
+  const checklist = research.checklists.get('root')
+  assert.deepEqual(checklist.items.map(item => item.state), ['recorded', 'recorded', 'cited', 'missing'])
+  assert.deepEqual(checklist.items.slice(0, 3).map(item => item.missingPlace), [true, false, false])
+  assert.equal(checklist.cited, 1)
+  assert.equal(checklist.needsReview, true)
+  const spouses = await loadSpouses(apiGet, checklist.items)
+  assert.deepEqual([...spouses.keys()], ['visible-spouse'])
+  assert.deepEqual(calls.filter(([kind]) => kind === 'people').at(-1), ['people', ['visible-spouse', 'private-spouse']])
+})
+
+test('groups generation 15 into bounded ranges without treating unreachable positions as unresolved', () => {
+  const first = {key: '000000000000011', person: person('ancestor')}
+  const gap = {key: '000000000000010', state: 'missing'}
+  const other = {key: '100000000000000', person: person('other')}
+  const row = [first, gap, other]
+  const band = slot => slot.person ? 'Vitals cited' : 'Unresolved parent'
+  const whole = summarizeGeneration(row, 15, 'all', band)
+  assert.equal(whole.positions, 32768)
+  assert.equal(whole.identified, 2)
+  assert.equal(whole.segments.length, 64)
+  assert.equal(whole.segments[0].size, 512)
+  assert.deepEqual(whole.segments[0].members, [first, gap])
+  assert.deepEqual(whole.segments[0].counts, new Map([['Vitals cited', 1], ['Unresolved parent', 1]]))
+  assert.equal(whole.segments[1].members.length, 0)
+
+  const line = summarizeGeneration(row, 15, '10', band)
+  assert.equal(line.positions, 8192)
+  assert.equal(line.identified, 1)
+  assert.equal(line.segments[0].start, 16384)
+  assert.equal(line.segments[0].size, 128)
+  assert.deepEqual(line.segments[0].members, [other])
 })

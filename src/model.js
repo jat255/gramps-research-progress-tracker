@@ -62,36 +62,47 @@ export function buildPedigree(root, depth, people, families) {
 const score = {missing: 0, recorded: 1, cited: 2}
 const bands = ['Vitals missing', 'Vitals recorded', 'Vitals cited']
 
-export function vitalChecklist(person, families, events) {
-  function check(label, refs, eventType, {preferred, proxies = [], family} = {}) {
+export function vitalChecklist(person, families, events, {likelyLiving = false, citations = new Map()} = {}) {
+  function check(label, refs, eventType, {preferred, proxies = [], family, unknownReason} = {}) {
     const unique = [...new Set(refs.map(ref => ref.ref).filter(Boolean))]
     const visible = unique.map(handle => events.get(handle)).filter(Boolean)
     const direct = visible.filter(event => event.type === eventType)
     const alternatives = visible.filter(event => proxies.includes(event.type))
     const event = direct.find(candidate => candidate.handle === preferred) ?? direct[0] ?? alternatives[0]
-    if (!event) return {label, state: visible.length < unique.length ? 'unavailable' : 'missing', family}
+    if (!event) {
+      if (visible.length < unique.length) return {label, state: 'unavailable', family}
+      if (unknownReason) return {label, state: 'review', reason: unknownReason, family}
+      return {label, state: 'missing', family}
+    }
     const competing = event.type === eventType ? direct : alternatives
     const claims = new Set(competing.map(record => JSON.stringify([
       record.profile?.date || record.date?.text || '', record.place || '',
     ])))
     return {
       label, event, family,
-      state: event.citation_list?.length ? 'cited' : 'recorded',
+      state: event.citation_list?.some(handle => citations.get(handle)?.media_list?.length)
+        ? 'cited' : 'recorded',
+      missingPlace: !event.place && !event.profile?.place_name,
       proxy: event.type !== eventType,
       review: claims.size > 1,
+      alternatives: claims.size > 1 ? competing.filter(record => record !== event) : [],
     }
   }
 
   const personalRefs = (person.event_ref_list ?? []).filter(ref => ref.role === 'Primary' || !ref.role)
+  const death = check('Death', personalRefs, 'Death', {
+    preferred: person.event_ref_list?.[person.death_ref_index]?.ref,
+    proxies: ['Burial', 'Cremation'],
+    unknownReason: 'No death or burial is visible. Check whether a death record applies.',
+  })
   const items = [
     check('Birth', personalRefs, 'Birth', {
       preferred: person.event_ref_list?.[person.birth_ref_index]?.ref,
       proxies: ['Baptism', 'Christening'],
     }),
-    check('Death', personalRefs, 'Death', {
-      preferred: person.event_ref_list?.[person.death_ref_index]?.ref,
-      proxies: ['Burial', 'Cremation'],
-    }),
+    likelyLiving && death.state === 'review'
+      ? {...death, state: 'excluded', reason: 'Gramps estimates this person is living.'}
+      : death,
   ]
   const familyRefs = [...new Set(person.family_list ?? [])]
   for (const handle of familyRefs) {
@@ -102,15 +113,21 @@ export function vitalChecklist(person, families, events) {
     }
     if (family.father_handle !== person.handle && family.mother_handle !== person.handle) continue
     const item = check('Marriage', family.event_ref_list ?? [], 'Marriage', {family})
+    const spouseHandle = family.father_handle === person.handle ? family.mother_handle : family.father_handle
+    if (spouseHandle && spouseHandle !== person.handle) item.spouseHandle = spouseHandle
     if (item.state === 'missing' && family.type !== 'Married') {
       item.state = family.type === 'Unmarried' ? 'excluded' : 'review'
+      item.reason = family.type === 'Unmarried' ? 'Family recorded as unmarried.' : 'Check the status of this union.'
     }
     items.push(item)
   }
-  if (!items.some(item => item.label === 'Marriage')) items.push({label: 'Marriage', state: 'review'})
+  if (!items.some(item => item.label === 'Marriage')) {
+    items.push({label: 'Marriage', state: 'review', reason: 'No marriage or established exclusion is visible.'})
+  }
   const applicable = items.filter(item => item.state in score)
   const cited = applicable.filter(item => item.state === 'cited').length
-  const needsReview = items.some(item => item.review || item.proxy || ['review', 'unavailable'].includes(item.state))
+  const needsReview = items.some(item => item.review || item.missingPlace || item.proxy || ['review', 'unavailable'].includes(item.state))
   const band = Math.min(...applicable.map(item => score[item.state]))
-  return {items, cited, applicable: applicable.length, band: bands[band] ?? 'Needs review', needsReview}
+  const excluded = items.filter(item => item.state === 'excluded').length
+  return {items, cited, applicable: applicable.length, excluded, band: bands[band] ?? 'Needs review', needsReview}
 }
