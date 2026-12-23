@@ -1,17 +1,37 @@
 import assert from 'node:assert/strict'
 import {createServer} from 'node:http'
 import {readFile} from 'node:fs/promises'
+import {rm} from 'node:fs/promises'
+import {pathToFileURL} from 'node:url'
+import {resolve} from 'node:path'
+import {globSync} from 'node:fs'
 import {chromium} from 'playwright-core'
+import {MCR} from 'monocart-coverage-reports'
+import {checkBrowserCoverage} from './browser-coverage.js'
+import {exerciseChartControls, exerciseRecordVariants, exerciseSessionChanges} from './session-scenarios.browser.js'
 
 const browserPath = process.env.CHROME_PATH || (process.platform === 'darwin'
   ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'chromium')
+if (process.env.BROWSER_COVERAGE) await rm('coverage/browser', {recursive: true, force: true})
 const server = createServer(async (request, response) => {
   if (request.url === '/plugin.js') {
     response.setHeader('Content-Type', 'text/javascript')
-    response.end(await readFile('dist/plugin.js'))
+    response.end(await readFile(process.env.BROWSER_COVERAGE ? 'dist/coverage/plugin.js' : 'dist/plugin.js'))
   } else {
     response.setHeader('Content-Type', 'text/html')
-    response.end('<!doctype html><research-progress-overview></research-progress-overview><script type="module">import {register} from "/plugin.js"; customElements.define("grampsjs-form-select-object", class extends HTMLElement {reset() {}}); await register({ready: async () => {}, registerView() {}}); window.ready = true;</script>')
+    response.end(`<!doctype html>
+      <research-progress-overview></research-progress-overview>
+      <script type="module">
+        import {register} from '/plugin.js'
+        customElements.define('grampsjs-form-select-object', class extends HTMLElement {
+          reset() { this.removeAttribute('data-open') }
+          open() { this.setAttribute('data-open', '') }
+        })
+        const host = {ready: async () => {}, registerView() {}}
+        await register(host)
+        await register(host)
+        window.ready = true
+      </script>`)
   }
 })
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
@@ -19,6 +39,8 @@ let browser
 try {
   browser = await chromium.launch({executablePath: browserPath, headless: true})
   const page = await browser.newPage()
+  page.setDefaultTimeout(8000)
+  if (process.env.BROWSER_COVERAGE) await page.coverage.startJSCoverage()
   await page.goto(`http://127.0.0.1:${server.address().port}/plugin/research-progress/overview?root=I1&generations=1&selected=0`)
   await page.waitForFunction(() => window.ready)
   await page.evaluate(() => {
@@ -63,8 +85,137 @@ try {
   assert.doesNotMatch(visible, /Private Ancestor|Private locator|Private source/)
   assert.match(visible, /0 \/ 2\s+ancestor positions identified/)
   assert.equal(await page.evaluate(() => window.view.evidence?.sources?.has('source') ?? false), false)
-  assert.equal(await page.locator('research-progress-overview a[href*="I2"]').count(), 0)
-  console.log('Session isolation passed with a delayed owner evidence response')
+  assert.equal(await page.getByRole('button', {name: /Private Ancestor/}).count(), 0)
+  // Exercise the interface through user actions against a synthetic host session.
+  await page.evaluate(async () => {
+    const records = {
+      people: [
+        {handle: 'root', gramps_id: 'I1', primary_name: {first_name: 'Alex Root'}, parent_family_list: ['family']},
+        {handle: 'parent', gramps_id: 'I2', primary_name: {first_name: 'Sam Parent'}, event_ref_list: [{ref: 'birth', role: 'Primary'}]},
+      ],
+      families: [{handle: 'family', father_handle: 'parent', child_ref_list: [{ref: 'root', frel: 'Birth', mrel: 'Birth'}]}],
+      events: [{handle: 'birth', type: 'Birth', citation_list: ['citation']}],
+      citations: [{handle: 'citation', source_handle: 'source', page: 'Page 42', media_list: [{ref: 'scan'}]}],
+      sources: [{handle: 'source', title: 'Synthetic register'}],
+    }
+    // A long synthetic line reaches grouped ranges in the deep pedigree view.
+    let child = records.people[1]
+    for (let generation = 2; generation <= 8; generation++) {
+      const ancestor = {handle: `ancestor-${generation}`, gramps_id: `I${generation + 1}`, primary_name: {first_name: `Ancestor ${generation}`}}
+      const family = {handle: `family-${generation}`, father_handle: ancestor.handle, child_ref_list: [{ref: child.handle, frel: 'Birth', mrel: 'Birth'}]}
+      child.parent_family_list = [family.handle]
+      records.people.push(ancestor)
+      records.families.push(family)
+      child = ancestor
+    }
+    window.failChart = false
+    window.failWrite = false
+    window.failEvidence = false
+    window.living = false
+    const apiGet = async path => {
+      const url = new URL(path, location.origin)
+      const [, , kind, id] = url.pathname.split('/')
+      if (window.failChart && kind === 'families') return {error: 'Unavailable'}
+      if (window.failEvidence && kind === 'sources') return {error: 'Unavailable'}
+      if (kind === 'living') return {data: {living: window.living}}
+      if (kind === 'people' && id) return {data: structuredClone(records.people.find(person => person.handle === id)), etag: '"1"'}
+      const handles = url.searchParams.get('handles')?.split(',')
+      return {data: structuredClone((records[kind] ?? []).filter(record => handles ? handles.includes(record.handle) : record.gramps_id === url.searchParams.get('gramps_id')))}
+    }
+    const apiPut = async (path, person) => {
+      if (window.failWrite) return {error: 'Unavailable'}
+      records.people[records.people.findIndex(item => item.handle === person.handle)] = structuredClone(person)
+      return {data: []}
+    }
+    window.view.active = false
+    await window.view.updateComplete
+    window.view.appState = {apiGet, apiPut, dbInfo: {database: {id: 'synthetic'}}, permissions: {canEdit: true, canViewPrivate: true}, settings: {homePerson: 'I1'}}
+    window.view.active = true
+  })
+  await page.waitForFunction(() => window.view.result?.root?.gramps_id === 'I1' && !window.view.loading)
+  const main = page.locator('research-progress-overview main')
+  assert.match(await main.innerText(), /1 \/ 2\s+ancestor positions identified/)
+  await main.getByRole('button', {name: /Sam Parent\./}).first().click()
+  const detail = main.getByRole('region', {name: 'Vital record checklist'})
+  await detail.getByText('Synthetic register').waitFor()
+  assert.match(await detail.innerText(), /Page 42/)
+  await page.evaluate(() => {
+    window.navPath = null
+    window.view.addEventListener('nav', event => { window.navPath = event.detail.path })
+  })
+  await detail.getByRole('button', {name: 'Open person in Gramps'}).click()
+  assert.equal(await page.evaluate(() => window.navPath), 'person/I2')
+  await page.evaluate(() => { window.failEvidence = true })
+  await main.getByRole('button', {name: /Parent not recorded\./}).first().click()
+  await main.getByRole('button', {name: /Sam Parent\./}).first().click()
+  await detail.getByRole('alert').getByText('Citation details could not load.').waitFor()
+  await page.evaluate(() => { window.failEvidence = false })
+  await main.getByRole('button', {name: /Parent not recorded\./}).first().click()
+  await main.getByRole('button', {name: /Sam Parent\./}).first().click()
+  await detail.getByText('Synthetic register').waitFor()
+  await page.evaluate(() => { window.failWrite = true })
+  await detail.getByRole('button', {name: 'Mark as done'}).click()
+  await detail.getByRole('alert').getByText(/could not be saved/).waitFor()
+  await page.evaluate(() => { window.failWrite = false })
+  await detail.getByRole('button', {name: 'Mark as done'}).click()
+  await detail.getByRole('button', {name: /Reopen/}).waitFor()
+  await detail.getByRole('button', {name: /Reopen/}).click()
+  await detail.getByRole('button', {name: 'Mark as done'}).waitFor()
+  await detail.getByRole('button', {name: 'Set as root'}).click()
+  await page.waitForFunction(() => window.view.result?.root?.gramps_id === 'I2' && !window.view.loading)
+  assert.equal(new URL(page.url()).searchParams.get('root'), 'I2')
+  await page.goBack()
+  await page.waitForFunction(() => window.view.result?.root?.gramps_id === 'I1' && !window.view.loading)
+  await page.evaluate(() => { window.failChart = true })
+  await main.getByRole('button', {name: 'Refresh chart'}).click()
+  await main.getByRole('alert').getByText('The chart could not load. Try refreshing.').waitFor()
+  await page.evaluate(() => { window.failChart = false })
+  await main.getByRole('button', {name: 'Load chart'}).click()
+  await page.waitForFunction(() => window.view.result?.root?.gramps_id === 'I1' && !window.view.loading)
+  await main.getByRole('button', {name: /Parent not recorded\./}).first().click()
+  const gap = main.getByRole('region', {name: 'Parent link'})
+  assert.match(await gap.innerText(), /Look for a record that names this parent/)
+  await main.getByRole('combobox', {name: 'Generations'}).selectOption('8')
+  await page.waitForFunction(() => window.view.result?.rows.length === 9 && !window.view.loading)
+  assert.equal(new URL(page.url()).searchParams.get('generations'), '8')
+  await main.getByRole('button', {name: /Gen\. 1\. Sam Parent/}).click()
+  await main.getByRole('region', {name: 'Vital record checklist'}).getByRole('heading', {name: 'Sam Parent'}).waitFor()
+  assert.equal(new URL(page.url()).searchParams.get('selected'), '0')
+  await main.getByRole('button', {name: /Gen\. 8\. Positions 1–4/}).click()
+  const range = main.getByRole('region', {name: 'Generation 8'})
+  await range.waitFor()
+  assert.match(await range.innerText(), /unresolved/)
+  assert.equal(new URL(page.url()).searchParams.get('range'), '8:0')
+  await main.getByRole('button', {name: 'I3', exact: true}).click()
+  assert.equal(new URL(page.url()).searchParams.get('line'), '00')
+  await main.getByRole('button', {name: 'Whole tree'}).click()
+  assert.equal(new URL(page.url()).searchParams.get('line'), 'all')
+  await page.evaluate(() => { window.living = true })
+  await main.getByRole('button', {name: 'Refresh chart'}).click()
+  await page.waitForFunction(() => window.view.result && !window.view.loading && window.view.result.checklists.get('parent').excluded > 0)
+  await main.getByRole('button', {name: /Gen\. 1\. Sam Parent/}).click()
+  assert.match(await detail.innerText(), /Gramps estimates this person is living/)
+  await exerciseRecordVariants(page, main)
+  await exerciseChartControls(page, main)
+  await exerciseSessionChanges(page, main)
+  if (process.env.BROWSER_COVERAGE) {
+    const entries = await page.coverage.stopJSCoverage()
+    const bundle = entries.find(entry => new URL(entry.url).pathname === '/plugin.js')
+    assert.ok(bundle, 'Browser coverage must include the plugin bundle')
+    assert.ok(bundle.source, 'Browser coverage must include bundle source')
+    const map = JSON.parse(await readFile('dist/coverage/plugin.js.map', 'utf8'))
+    const report = MCR({
+      outputDir: 'coverage/browser',
+      reports: ['v8', 'console-details', 'v8-json'],
+      all: {dir: 'src', filter: '**/*.js'},
+      sourceFilter: path => !path.includes('node_modules/') && (path.startsWith('src/') || path.includes('/src/')),
+    })
+    await report.add([{...bundle, url: pathToFileURL(resolve('dist/coverage/plugin.js')).href, sourceMap: map}])
+    const result = await report.generate()
+    assert.ok(result?.files?.length && result.summary?.lines?.total > 0, 'Browser coverage must include project source')
+    checkBrowserCoverage(result, [...globSync('src/**/*.js')].sort())
+  }
+  console.log('Browser flows and session isolation passed with synthetic records')
 } finally {
   await browser?.close()
   await new Promise(resolve => server.close(resolve))

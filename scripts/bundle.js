@@ -6,11 +6,13 @@ await copyFile('manifest.json', 'dist/manifest.json')
 
 const options = {
   entryPoints: ['src/plugin.js'],
-  outfile: 'dist/plugin.js',
+  outfile: process.argv.includes('--coverage') ? 'dist/coverage/plugin.js' : 'dist/plugin.js',
   bundle: true,
   format: 'esm',
   target: 'es2022',
-  minify: true,
+  minify: !process.argv.includes('--coverage'),
+  treeShaking: !process.argv.includes('--coverage'),
+  sourcemap: process.argv.includes('--coverage') ? 'external' : false,
 }
 
 if (process.argv.includes('--serve')) {

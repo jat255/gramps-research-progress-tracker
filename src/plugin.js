@@ -276,10 +276,10 @@ class ResearchProgress extends LitElement {
       return Boolean(result)
     } catch {
       if (this.request === request) this.problem = 'The chart could not load. Try refreshing.'
-      return false
     } finally {
       if (this.request === request) this.loading = false
     }
+    return false
   }
 
   chooseRoot(event) {
@@ -333,8 +333,7 @@ class ResearchProgress extends LitElement {
     const app = this.appState
     if (this.completionWrite || !this.canMarkDone) return
     const tree = app.dbInfo?.database?.id
-    const token = Symbol()
-    this.completionWrite = token
+    this.completionWrite = true
     this.completionProblem = undefined
     try {
       const attributes = await setResearchDone(app, person.handle, !isResearchDone(person))
@@ -348,7 +347,7 @@ class ResearchProgress extends LitElement {
         this.completionProblem = {handle: person.handle}
       }
     } finally {
-      if (this.completionWrite === token) this.completionWrite = undefined
+      this.completionWrite = undefined
     }
   }
 
