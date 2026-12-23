@@ -8,7 +8,9 @@
 
 **Original scope** — The “Ancestor research progress” notes describe the first release and follow-up work.
 
-## Baseline
+## Original baseline
+
+This table records the state when the plan was written. See Implementation status for the current state.
 
 | Area | Already implemented or verified | Remaining |
 | --- | --- | --- |
@@ -40,9 +42,9 @@
 **Files** — `src/api.js`, `src/plugin.js` if session invalidation requires a change, and `test/research.test.js`.
 
 - [ ] Add a regression for `loadResearch(apiGet, rootId, depth)` using the host response shape `{error, errorDetail: {status: 404}}`. Assert that a root 404 and an empty root result both return `null`. Assert that a 500, a network failure, and a failed downstream batch still surface as errors.
-- [ ] Handle only the initial person lookup’s 404 as an absent result. Keep “No visible person matches that Gramps ID.” for both missing and inaccessible roots. Keep the existing generic error for failed reads.
+- [x] Handle only the initial person lookup’s 404 as an absent result. Keep “No visible person matches that Gramps ID.” for both missing and inaccessible roots. Keep the existing generic error for failed reads.
 - [ ] Repeat the container check with public and restricted fixtures in separate owner and guest sessions. Exercise sign-out and sign-in in the same browser, including while a chart or evidence request is pending. Verify no private name, citation details, link, or contribution to a count remains visible after the change. Fix any invalidation failure at the view boundary.
-- [ ] Run `npm test` and `npm run build`. Record the headless role matrix for reuse in Task 3.
+- [x] Run `npm test` and `npm run build`. Record the headless role matrix for reuse in Task 3.
 
 ### Task 2 — Validate and complete the read-only rubric
 
@@ -52,7 +54,7 @@
 - [ ] Close discrepancies against the original scope. Confirm which available evidence can establish living status before excluding death. If the session exposes no reliable signal, leave applicability unresolved and show why. Keep marriage unknown for an unclassified union or absent union data. Show established exclusions outside the denominator. Test a marriage shared by both partners, a second union, and date/place gaps or uncertainty.
 - [ ] Make each chart state recognizable without color and keep the keyboard list and chart in agreement. Show the provenance of proxy events and identify conflicts for review. Check that the visible date and place retain the tree’s uncertainty and that evidence summaries link to the correct records.
 - [ ] On the working copy, follow one sparse-branch gap from chart to record and choose a concrete next action. Make a local Gramps edit to a repeated ancestor and refresh. Both positions must show the updated checklist, the unique-person count must count the person once, and a missing parent must yield one actionable frontier per unresolved link without invented ancestors.
-- [ ] Run `npm test` and `npm run build`. Record the branch review and any scoring decisions in the README without copying private data.
+- [x] Run `npm test` and `npm run build`. Record the branch review and any scoring decisions in the README without copying private data.
 
 ### Task 3 — Rehearse mirror installation, consent, and updates
 
@@ -93,15 +95,17 @@
 
 ## Execution order
 
-Start with Tasks 1 and 2. The mirror rehearsal can begin once the role regression is reproducible, while the branch review is underway. Ship the read-only plugin after both pass. The mirror gates Map Stories, and the first release gates the persistent research features.
+The first release and mirror rehearsal have been completed. Finish the remaining verification and research-session review, then complete Map Stories acceptance and deployment. Validate the storage and sync contract before implementing persistent research workflows.
 
 ## Implementation status
 
+Updated after the v0.1.1 rollout. Unchecked items include partially completed work whose full acceptance criteria have not been documented.
+
 | Task | Result |
 | --- | --- |
-| 1. Lookup and session isolation | Root 404 handling implemented. Unit tests distinguish absent roots from request failures. Headless testing covered owner and guest visibility and sign-out during a pending chart load. |
+| 1. Lookup and session isolation | Root 404 handling and error tests are implemented. Headless testing covered owner and guest visibility and sign-out during a pending chart load. Separate evidence for sign-out during a pending evidence request and an explicit network-failure regression was not found. |
 | 2. Read-only rubric | Local hand scores matched for a well-documented branch, proxy evidence, uncited events, and multiple unions. A synthetic refresh test verified repeated positions and the missing-parent frontier. When the visible data cannot establish that a death record applies, the checklist leaves it open for review. Josh’s research-session feedback is pending. |
 | 3. Mirror rehearsal | Installed and updated through a local mirror. Consent, withdrawal, rollback, altered and unavailable releases, role controls, record links, and media cache headers were checked. See the [release runbook](../../plugin-release.md). |
-| 4. Release | Local release candidate and rollback procedure verified. Live publication and proxy/role checks are pending authorization. |
-| 5. Map Stories | Implemented in the sibling repository. The normal local mirror installation opened an existing story and verified chapter navigation, owner and guest media visibility, and offline map fallback. The standalone reader passed its browser and production-policy suites. Live deployment is pending authorization. |
-| 6. Persistent research | The [storage proposal and native task probe](../../research-storage.md) document local results. The write features remain after the first release and depend on validation of the storage and sync contract. |
+| 4. Release | Local release and rollback were rehearsed. Production v0.1.0 and v0.1.1 were published through the same-origin mirror, and deployment notes record public artifact and installed-plugin checks. Josh reported that Tree Owner access, guest privacy, checklist links, and Done → reload → Reopen work in production. The full production consent and proxy/cache smoke-test matrix is not documented here. |
+| 5. Map Stories | Implemented in the sibling repository, where plugin work remains uncommitted. The normal local mirror installation opened an existing story and verified chapter navigation, owner and guest media visibility, and offline map fallback. The standalone reader passed its browser and production-policy suites. Complete remaining parity and recovery checks and live deployment before switching users. |
+| 6. Persistent research | The [storage proposal and native task probe](../../research-storage.md) document local results. A separate person-level Done attribute is implemented and has been checked in production. Claim-specific review, persistent gap actions, milestones, and storage and sync contract validation remain open. |
