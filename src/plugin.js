@@ -168,8 +168,8 @@ class ResearchProgress extends LitElement {
     const treeChanged = previous?.dbInfo?.database?.id !== this.appState?.dbInfo?.database?.id
     const permissionsChanged = previous?.permissions?.canViewPrivate !== this.appState?.permissions?.canViewPrivate
     const homeArrived = !this.rootId && !!this.appState?.settings?.homePerson
-    if (!this.active) this.hidePersonPreview()
-    if (changes.has('appState') && (treeChanged || permissionsChanged)) {
+    if ((changes.has('active') && !this.active) ||
+      (changes.has('appState') && (treeChanged || permissionsChanged || !this.appState?.apiGet))) {
       this.hidePersonPreview()
       this.result = undefined
       this.request = undefined
@@ -272,7 +272,7 @@ class ResearchProgress extends LitElement {
       if (this.request !== request) return false
       this.result = result
       this.rootPerson = result?.root
-      if (!result) this.problem = 'The selected person is unavailable.'
+      if (!result) this.problem = 'No visible person matches that Gramps ID.'
       return Boolean(result)
     } catch {
       if (this.request === request) this.problem = 'The chart could not load. Try refreshing.'

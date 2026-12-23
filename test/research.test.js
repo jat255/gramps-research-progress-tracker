@@ -108,6 +108,7 @@ test('uses batched visible records and does not expand an omitted parent', async
 test('distinguishes a failed API read from an absent record', async () => {
   await assert.rejects(loadResearch(async () => ({error: true}), 'root', 1), /could not load/)
   assert.equal(await loadResearch(async () => ({data: []}), 'root', 1), null)
+  await assert.rejects(loadResearch(async () => { throw new Error('Network failure') }, 'root', 1), /Network failure/)
 })
 
 test('treats only a root lookup returning HTTP 404 as an absent person', async () => {

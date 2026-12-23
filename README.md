@@ -25,6 +25,8 @@ npm run build
 npm run dev
 ```
 
+Run `npm run test:browser` to check session isolation with synthetic records in headless Chrome. Set `CHROME_PATH` if the browser is installed outside the path described above.
+
 Add these settings to the local Gramps Web frontend's `config.js`, alongside any existing settings.
 
 ```js

@@ -41,9 +41,9 @@ This table records the state when the plan was written. See Implementation statu
 
 **Files** — `src/api.js`, `src/plugin.js` if session invalidation requires a change, and `test/research.test.js`.
 
-- [ ] Add a regression for `loadResearch(apiGet, rootId, depth)` using the host response shape `{error, errorDetail: {status: 404}}`. Assert that a root 404 and an empty root result both return `null`. Assert that a 500, a network failure, and a failed downstream batch still surface as errors.
+- [x] Add a regression for `loadResearch(apiGet, rootId, depth)` using the host response shape `{error, errorDetail: {status: 404}}`. Assert that a root 404 and an empty root result both return `null`. Assert that a 500, a network failure, and a failed downstream batch still surface as errors.
 - [x] Handle only the initial person lookup’s 404 as an absent result. Keep “No visible person matches that Gramps ID.” for both missing and inaccessible roots. Keep the existing generic error for failed reads.
-- [ ] Repeat the container check with public and restricted fixtures in separate owner and guest sessions. Exercise sign-out and sign-in in the same browser, including while a chart or evidence request is pending. Verify no private name, citation details, link, or contribution to a count remains visible after the change. Fix any invalidation failure at the view boundary.
+- [x] Repeat the container check with public and restricted fixtures in separate owner and guest sessions. Exercise sign-out and sign-in in the same browser, including while a chart or evidence request is pending. Verify no private name, citation details, link, or contribution to a count remains visible after the change. Fix any invalidation failure at the view boundary.
 - [x] Run `npm test` and `npm run build`. Record the headless role matrix for reuse in Task 3.
 
 ### Task 2 — Validate and complete the read-only rubric
@@ -103,7 +103,7 @@ Updated after the v0.1.1 rollout. Unchecked items include partially completed wo
 
 | Task | Result |
 | --- | --- |
-| 1. Lookup and session isolation | Root 404 handling and error tests are implemented. Headless testing covered owner and guest visibility and sign-out during a pending chart load. Separate evidence for sign-out during a pending evidence request and an explicit network-failure regression was not found. |
+| 1. Lookup and session isolation | Root 404 and request-failure regressions are implemented. Container rehearsals with synthetic records covered owner and guest visibility and sign-out during a pending chart load. A second rehearsal used the Gramps frontend and API, signed the owner out while a private source response was held, then loaded the guest session in the same browser. The restricted person, source, locator and link were absent, and the ancestor count changed from 2 to 1. The guest session was established with tokens obtained from the Gramps login endpoint. The reusable synthetic browser regression runs with `npm run test:browser`; set `CHROME_PATH` if needed. |
 | 2. Read-only rubric | Local hand scores matched for a well-documented branch, proxy evidence, uncited events, and multiple unions. A synthetic refresh test verified repeated positions and the missing-parent frontier. When the visible data cannot establish that a death record applies, the checklist leaves it open for review. Josh’s research-session feedback is pending. |
 | 3. Mirror rehearsal | Installed and updated through a local mirror. Consent, withdrawal, rollback, altered and unavailable releases, role controls, record links, and media cache headers were checked. See the [release runbook](../../plugin-release.md). |
 | 4. Release | Local release and rollback were rehearsed. Production v0.1.0 and v0.1.1 were published through the same-origin mirror, and deployment notes record public artifact and installed-plugin checks. Josh reported that Tree Owner access, guest privacy, checklist links, and Done → reload → Reopen work in production. The full production consent and proxy/cache smoke-test matrix is not documented here. |
