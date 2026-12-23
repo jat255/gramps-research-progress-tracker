@@ -10,8 +10,11 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    outputs:
+      coverage: ${{ steps.coverage-summary.outputs.markdown }}
     steps:
       - uses: actions/checkout@v4
+        id: checkout
         with:
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -19,14 +22,69 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
-      - run: npm run test:coverage
+        id: install
+      - name: Measure Node coverage
+        id: node-coverage
+        shell: bash
+        env:
+          FORCE_COLOR: '0'
+        run: |
+          mkdir -p coverage
+          npm run test:coverage | tee coverage/node.txt
       - run: npm run build
-      - run: npm run test:browser:coverage
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+      - name: Measure Chromium coverage
+        id: browser-coverage
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:browser:coverage
         env:
           CHROME_PATH: /usr/bin/google-chrome
       - uses: actions/upload-artifact@v4
-        if: always()
+        id: browser-report
+        if: ${{ !cancelled() }}
         with:
           name: browser-coverage
           path: coverage/browser/
           if-no-files-found: ignore
+      - name: Summarize coverage
+        id: coverage-summary
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        env:
+          NODE_COVERAGE_OUTCOME: ${{ steps.node-coverage.outcome }}
+          BROWSER_COVERAGE_OUTCOME: ${{ steps.browser-coverage.outcome }}
+          BROWSER_REPORT_URL: ${{ steps.browser-report.outputs.artifact-url }}
+        run: node scripts/coverage-summary.js
+
+  coverage-comment:
+    name: Update PR coverage comment
+    needs: test
+    if: >-
+      ${{ !cancelled() && github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.actor != 'dependabot[bot]' && needs.test.outputs.coverage != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    concurrency:
+      group: coverage-comment-${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/github-script@v7
+        env:
+          COVERAGE_MARKDOWN: ${{ needs.test.outputs.coverage }}
+        with:
+          script: |
+            const marker = '<!-- ci-coverage-report -->'
+            const pull = {...context.repo, pull_number: context.issue.number}
+            const issue = {...context.repo, issue_number: context.issue.number}
+            const comments = await github.paginate(github.rest.issues.listComments, {...issue, per_page: 100})
+            const previous = comments.find(comment =>
+              comment.user?.login === 'github-actions[bot]' && comment.body?.startsWith(marker))
+            const {data: current} = await github.rest.pulls.get(pull)
+            if (current.state !== 'open' || current.head.sha !== context.payload.pull_request.head.sha) return
+
+            const body = marker + '\n' + process.env.COVERAGE_MARKDOWN
+            if (previous) {
+              await github.rest.issues.updateComment({...context.repo, comment_id: previous.id, body})
+            } else {
+              await github.rest.issues.createComment({...issue, body})
+            }
