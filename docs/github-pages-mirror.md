@@ -1,0 +1,40 @@
+# GitHub Pages plugin mirror
+
+The public Pages mirror for Progress Tracking uses the root of the `gh-pages`
+branch of `jat255/gramps-research-progress-tracker`. The mirror advertises
+available versions in [index.json](https://jat255.github.io/gramps-research-progress-tracker/index.json).
+
+Add the mirror to the Gramps Web frontend configuration:
+
+```js
+pluginMirrors: [
+  {
+    name: 'Progress Tracking',
+    url: 'https://jat255.github.io/gramps-research-progress-tracker',
+  },
+],
+```
+
+Add `https://jat255.github.io` to the frontend CSP’s existing `connect-src`
+directive. See [plugin releases](plugin-release.md) for the rest of the host
+configuration and the install, update, and rollback checks.
+
+## Publish a release
+
+Bump the version in `manifest.json`, then publish a GitHub Release using a tag
+such as `v0.1.2` on a commit that includes the
+[publishing workflow](../.github/workflows/publish-plugin.yml). Use a tag that
+matches the manifest version and publish it as a full release.
+
+The workflow tests and builds the tagged commit, adds `manifest.json` and
+`plugin.js` under the plugin ID and full source commit SHA, and updates the
+mirror index. It preserves older artifacts and `withdrawn.json`. It then
+requests a Pages build explicitly because pushes made with the workflow token
+do not trigger a Pages build automatically. If the build request fails after
+the push, rerun the workflow for the same release.
+
+After publishing, fetch the index, withdrawal list, and both files for each
+advertised version over HTTPS. Send the Gramps Web origin in the `Origin`
+header and check that each response is HTTP 200 and allows that origin or
+`*`. Compare the downloaded manifest to the packaged manifest and the
+downloaded bundle’s SHA-256 to the value in the public index.

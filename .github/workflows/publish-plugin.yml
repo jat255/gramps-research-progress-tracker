@@ -1,0 +1,57 @@
+name: Publish plugin mirror
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plugin-mirror
+  queue: max
+
+jobs:
+  publish:
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: mirror
+      - name: Update the mirror
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: node scripts/publish-mirror.js mirror "$GITHUB_REPOSITORY" "$RELEASE_TAG" "$(git rev-parse HEAD)"
+      - name: Push the artifacts
+        working-directory: mirror
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          git add --all
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "Publish Progress Tracking $RELEASE_TAG"
+            git push origin HEAD:gh-pages
+          fi
+      - name: Request a Pages build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # A push using GITHUB_TOKEN does not trigger a branch-based Pages build.
+        run: gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" --jq .status
