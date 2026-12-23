@@ -6,7 +6,8 @@
   "scripts": {
     "build": "node scripts/bundle.js",
     "dev": "node scripts/bundle.js --serve",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "screenshots": "npm run build && node scripts/screenshots.js"
   },
   "dependencies": {
     "@mdi/js": "7.4.47",

@@ -4,6 +4,16 @@ Progress Tracking is a Gramps Web plugin that shows which ancestors are identifi
 
 Editors with access to private records can mark a person as done or reopen their research from the checklist. Completion is shared in the tree as a person attribute named `Research Progress: Completion`. The darker green checkmark appears in every pedigree position occupied by that person. Vital-record scores and review flags still reflect the underlying evidence.
 
+## Screenshots
+
+The screenshots use a synthetic family and records.
+
+![Pedigree overview showing research progress across four generations](docs/screenshots/overview.png)
+
+![Selected ancestor with vital record checklist](docs/screenshots/checklist.png)
+
+To regenerate them, run `npm ci` followed by `npm run screenshots`. The script uses headless Google Chrome on macOS or `chromium` on other systems. Set `CHROME_PATH` to the browser executable if it is installed elsewhere. It runs a temporary local server and writes the PNG files to `docs/screenshots/`.
+
 ## Local trial
 
 This plugin targets Plugin API 1.0, introduced as a developer preview in Gramps Web 26.12.0. Use a local Gramps Web test instance with a tree that you can sign in to. The repo's fixtures contain synthetic people and records.
