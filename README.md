@@ -4,6 +4,24 @@ Progress Tracking is a Gramps Web plugin that shows which ancestors are identifi
 
 Editors with access to private records can mark a person as done or reopen their research from the checklist. Completion is shared in the tree as a person attribute named `Research Progress: Completion`. The darker green checkmark appears in every pedigree position occupied by that person. Vital-record scores and review flags still reflect the underlying evidence.
 
+## Install the Progress Tracking plugin
+
+Research Progress Tracking uses the Gramps Web Plugin API 1.0. The install steps below were tested on Gramps Web 26.12.0. [Gramps Web Plugin API documentation](https://github.com/gramps-project/gramps-web/blob/v26.12.0/plugins/sdk/README.md#the-plugin)
+
+If Progress Tracking is already installed on your tree, open **Settings → Plugins** and turn on **Load** in your browser.
+
+1. In the Gramps Web frontend's `config.js`, set `pluginsEnabled: true`. Add the Progress Tracking GitHub Pages mirror to `pluginMirrors`.
+
+   ```js
+   {name: 'Progress Tracking', url: 'https://jat255.github.io/gramps-research-progress-tracker'}
+   ```
+
+   If your Gramps Web site sets a Content Security Policy, allow `https://jat255.github.io` in `connect-src`. See the [published release index](https://jat255.github.io/gramps-research-progress-tracker/index.json).
+2. Sign in with an account that has **Tree Owner** permissions. If you're signed in as **Site Administrator**, switch to your Tree Owner account. Open **Settings → Plugins**, find **Progress Tracking**, and click **Install**.
+3. Open **Progress Tracking** from the Plugins page. Turn on **Show in menu** if you want a sidebar shortcut for the tree.
+
+After plugin is installed, other users with access to the tree can turn on **Load** in their own settings. Note: in Gramps Web 26.12.0, a **Site Administrator** account can manage the installation, but cannot turn on the plugin with the **Load** setting, so use separate accounts for administration and actual research work.
+
 ## Screenshots
 
 The screenshots use a synthetic family and records.
@@ -14,7 +32,7 @@ The screenshots use a synthetic family and records.
 
 To regenerate them, run `npm ci` followed by `npm run screenshots`. The script uses headless Google Chrome on macOS or `chromium` on other systems. Set `CHROME_PATH` to the browser executable if it is installed elsewhere. It runs a temporary local server and writes the PNG files to `docs/screenshots/`.
 
-## Local trial
+## Local development
 
 This plugin targets Plugin API 1.0, introduced as a developer preview in Gramps Web 26.12.0. Use a local Gramps Web test instance with a tree that you can sign in to. The repo's fixtures contain synthetic people and records.
 
@@ -40,7 +58,7 @@ window.grampsjsConfig = {
 
 Sign in to the local Gramps instance and open Progress Tracking in Settings → Plugins. The registered route is `/plugin/research-progress/overview`. The chart starts from your Gramps home person, or you can choose a different person with the Gramps search picker. The plugin reads through the active Gramps Web session. The URL records the root, generation depth, active line, and selected pedigree position so you can bookmark the view or return to it with Back and Forward. At eight to fifteen generations, the overview groups narrow ranges into clickable status bars. Filter to a grandparent line or open a bar to see its people and unresolved positions.
 
-The local development loader takes a loopback URL. `npm run build` produces the standalone module and its manifest in `dist/`. Installation, consent, upgrade, and rollback passed on a local self-hosted mirror. See the [release runbook](docs/plugin-release.md) for packaging, account behavior, and deployment checks. [Gramps Web SDK](https://raw.githubusercontent.com/gramps-project/gramps-web/v26.12.0/plugins/sdk/README.md)
+The local development loader takes a loopback URL. `npm run build` writes `plugin.js` and `manifest.json` to `dist/`.
 
 The optional local replica lives in the Git-ignored `.test-data/current/` directory. Use a working copy of `tree/` for a test Gramps instance and mount `media/` read-only. The database and media stay local.
 
