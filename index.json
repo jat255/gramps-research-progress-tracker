@@ -7,6 +7,12 @@
       "description": "Find gaps in the vital records and evidence for your ancestors.",
       "versions": [
         {
+          "version": "0.1.2",
+          "pluginApi": "1.0",
+          "sha": "08888fde7401e567190a6815702dce5ef6bcf3cf",
+          "sha256": "b0f7fed204edefd9e58e50b7e83d3b11c59b81ef133b6c6a9d0085c3f2e786bd"
+        },
+        {
           "version": "0.1.1",
           "pluginApi": "1.0",
           "sha": "34f9882f435479e2e3826ed125da9958a8621371",
