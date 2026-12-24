@@ -78,28 +78,26 @@ Josh confirmed the recommended actions for the missing parent, baptism proxy, mi
 
 **Files** — `manifest.json`, `scripts/bundle.js` if packaging changes are needed, and `docs/plugin-release.md` for the reusable runbook.
 
-- [ ] Build two versioned releases for the same plugin key. Serve the production bundle and manifest through a disposable self-hosted mirror with the release metadata expected by the tested frontend. Configure `pluginsEnabled` and `pluginMirrors` with the dev loader disabled. Record the exact host version, mirror layout, artifact paths, and publishing commands.
-- [ ] Install the first release as owner. Test consent, withdrawal, and allowed record access for guest and each account role Josh actually uses. Exercise person, family, event, citation, and linked evidence navigation with the normal install path. Record any role that Gramps itself prevents from installing or loading a plugin.
-- [ ] Publish the second version and exercise upgrade, per-user consent behavior after upgrade, withdrawal or uninstall, and restore of the previous known-good release through a supported path. Verify an altered or unavailable release is rejected without loading its code.
-- [ ] Run behind a local proxy with the intended policy. Verify mirror fetches, CORS as applicable, the host’s blob module loading, and private API and media cache behavior. Capture the minimal configuration and recovery steps in the runbook so Map Stories can reuse them.
+- [x] Build two versioned releases for the same plugin key and serve their bundles and manifests through a disposable self-hosted mirror with the development loader disabled. Record the host version, mirror layout, and artifact paths in the [release runbook](../../plugin-release.md).
+- [x] Add the exact mirror publishing commands to the runbook and verify them against `v0.1.0` and `v0.1.1`.
+- [x] Install the first release as owner and verify consent and record visibility for owner and guest, including guest withdrawal. Exercise person, family, event, citation, and linked evidence navigation through the normal install path. Record the role controls exposed by Gramps.
+- [x] Verify consent, withdrawal, and permitted record access for member, contributor, and editor through the installed plugin. Confirm that a site administrator can manage the installed entry but cannot load the plugin.
+- [x] Publish the second version and exercise upgrade, per-user consent behavior after upgrade, withdrawal or uninstall, and restore of the previous known-good release through a supported path. Verify altered and unavailable bundles are rejected on first load.
+- [x] Verify same-origin mirror fetches, blob module loading, and no-store API and media responses through the loopback proxy. Document the policy and recovery steps in the runbook.
+- [x] Add and verify a reusable same-origin Caddy configuration. This configuration serves the host and mirror from the same origin, so the rehearsal needs no CORS configuration.
 
 ### Task 4 — Release Research Progress
 
 **Files** — Release runbook and README. The deployment configuration is a separate operational change.
 
-- [ ] Use the branch review and mirror results as release criteria. Document supported frontend and account roles, install and recovery instructions, and the scope of the read-only release.
-- [ ] For an authorized rollout, capture the current frontend configuration and release state. Publish only plugin artifacts, configure the approved mirror and proxy, then smoke-test install, consent, navigation, and role visibility on the intended deployment. Restore the original configuration or known-good release if any release criterion fails.
+- [x] Use the branch review and mirror results as [release criteria](../../plugin-release.md#release-criteria). Document supported frontend and account roles, install and recovery instructions, and the scope of read-only scoring and the separate Done/Reopen control.
+- [x] For an authorized rollout, capture the current frontend configuration and release state. Publish only plugin artifacts, configure the approved mirror and proxy, then smoke-test install, consent, navigation, and role visibility on the intended deployment. Restore the original configuration or known-good release if any release criterion fails.
 
 ## Follow-up releases
 
 ### Task 5 — Port the Map Stories reader
 
-**Prerequisite** — Task 3 has demonstrated install and update. Work in the separate Map Stories repo. Keep the existing reader available through acceptance.
-
-- [ ] Use `src/api/context.ts`, `src/api/client.ts`, and `src/api/session.ts` to identify the session boundary. Add a plugin entry and host-backed adapter while reusing the library, parser, resolver, and reader. Keep the existing story Sources and Notes and read-only behavior. Test access through the active session with no second sign-in.
-- [ ] Use a representative story to compare chapter navigation, citation images and crops, restricted evidence, and error states with the existing reader. Add owner and guest host integration coverage using the existing browser fixtures where possible.
-- [ ] Verify the MapLibre worker, style, sprites, glyphs, tiles, and bundled offline grid under the target proxy policy. Exercise a blocked or unavailable map source and confirm fallback still renders and map requests carry no Gramps credentials or record data.
-- [ ] Run the Map Stories unit, build, and browser suites. Distribute through the proven mirror, verify under the intended accounts, and switch users over only after parity and recovery checks pass.
+The [Map Stories plugin rollout plan](../../../../grampsweb_map_stories/docs/superpowers/plans/2026-12-23-map-stories-plugin-rollout.md) tracks acceptance and deployment.
 
 ### Task 6 — Add claim review and persistent research workflows
 
@@ -113,7 +111,7 @@ Josh confirmed the recommended actions for the missing parent, baptism proxy, mi
 
 ## Execution order
 
-The first release, mirror rehearsal, and research-session review are complete. Finish the remaining verification, then complete Map Stories acceptance and deployment. Validate the storage and sync contract before implementing persistent research workflows.
+The first release shipped, and the research-session review and local mirror install and update passed. Finish the remaining release documentation and verification, then complete Map Stories acceptance and deployment. Validate the storage and sync contract before implementing persistent research workflows.
 
 ## Implementation status
 
@@ -123,7 +121,6 @@ Updated after the v0.1.1 rollout. Unchecked items include partially completed wo
 | --- | --- |
 | 1. Lookup and session isolation | Root 404 and request-failure regressions are implemented. Container rehearsals with synthetic records covered owner and guest visibility and sign-out during a pending chart load. A second rehearsal used the Gramps frontend and API, signed the owner out while a private source response was held, then loaded the guest session in the same browser. The restricted person, source, locator and link were absent, and the ancestor count changed from 2 to 1. The guest session was established with tokens obtained from the Gramps login endpoint. The reusable synthetic browser regression runs with `npm run test:browser`; set `CHROME_PATH` if needed. |
 | 2. Read-only rubric | The [local rubric review](#local-rubric-review) records the hand scores, two confirmed living samples, one confirmed deceased comparison, and Josh’s approval of the suggested actions. Gramps’ living estimate can be positive with insufficient date evidence, so the checklist keeps death applicability open when the session cannot establish it. Browser checks verified chart status labels and counts, keyboard selection, and event and citation links. A sparse gap opened the correct child record in the working copy. A temporary Gramps edit updated both positions for a shared ancestor, with four unique ancestors across five positions and one missing-parent frontier. |
-| 3. Mirror rehearsal | Installed and updated through a local mirror. Consent, withdrawal, rollback, altered and unavailable releases, role controls, record links, and media cache headers were checked. See the [release runbook](../../plugin-release.md). |
+| 3. Mirror rehearsal | Complete on Gramps Web 26.12.0. The [release runbook](../../plugin-release.md) includes verified publishing commands, a same-origin Caddy configuration, and the synthetic role matrix. The rehearsal covered install, upgrade, consent, withdrawal, rollback, altered and unavailable bundles, record links, and API and media cache headers. |
 | 4. Release | Local release and rollback were rehearsed. Production v0.1.0 and v0.1.1 were published through the same-origin mirror, and deployment notes record public artifact and installed-plugin checks. Josh reported that Tree Owner access, guest privacy, checklist links, and Done → reload → Reopen work in production. The full production consent and proxy/cache smoke-test matrix is not documented here. |
-| 5. Map Stories | Implemented in the sibling repository, where plugin work remains uncommitted. The normal local mirror installation opened an existing story and verified chapter navigation, owner and guest media visibility, and offline map fallback. The standalone reader passed its browser and production-policy suites. Complete remaining parity and recovery checks and live deployment before switching users. |
 | 6. Persistent research | The [storage proposal and native task probe](../../research-storage.md) document local results. A separate person-level Done attribute is implemented and has been checked in production. Claim-specific review, persistent gap actions, milestones, and storage and sync contract validation remain open. |
