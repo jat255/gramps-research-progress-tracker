@@ -129,3 +129,12 @@ export function vitalChecklist(person, families, events, {citations = new Map(),
   const excluded = items.filter(item => item.state === 'excluded').length
   return {items, cited, applicable: applicable.length, excluded, band: bands[band] ?? 'Needs review', needsReview}
 }
+
+export function resolvePersonResearchTasks(entries, person, visibleEvents) {
+  return entries.flatMap(entry => {
+    const [type, owner, handle] = entry.parts
+    if (owner !== person.handle) return []
+    const event = type === 'event-task' ? visibleEvents.get(handle) : undefined
+    return [{...entry, event, group: event?.type ?? (type === 'event-task' ? 'Event unavailable' : 'General')}]
+  })
+}

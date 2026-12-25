@@ -85,26 +85,12 @@ export async function exerciseResearchPanelContract(view, assert, t) {
   failGet = true
   await view.openPersonTasks(person)
   assert.match(textOf(view.renderPersonTasks(person)), /Retry/)
-  await view.openResearchAction(['parent', 'child', '0'], 'Find father')
-  assert.match(textOf(view.renderResearchAction(['parent', 'child', '0'], 'Find father')), /could not be read/)
+  await view.openResearchAction(['person-task', person.handle, 'failed-read'], 'Failed read')
+  assert.match(textOf(view.renderResearchAction(['person-task', person.handle, 'failed-read'], 'Failed read')), /could not be read/)
   failGet = false
   const milestoneOpening = view.openPersonTasks(person)
   assert.match(textOf(view.renderPersonTasks(person)), /Loading tasks/)
   await milestoneOpening
-  assert.match(textOf(view.renderPersonTasks(person)), /Add research task/)
-  const entry = {parts: ['person-task', person.handle, 'sibling'], title: 'Sibling search'}
-  view.personTasksPanel.draft = entry.parts
-  await view.openResearchAction(entry.parts, entry.title)
-  await view.submitResearchAction(input({}, 'Done'), view.actionPanel)
-  assert.match(textOf(view.renderPersonTasks(person)), /choose an outcome/)
-  const fields = {scope: 'County records 1890–1900', rationale: 'Search both places', outcome: 'Searched without finding a record'}
-  await view.submitResearchAction(input(fields, 'Done'), view.actionPanel)
-  assert.match(textOf(view.renderPersonTasks(person)), /Done/)
-  assert.equal(checklist.band, 'Vitals missing')
-  failPut = true
-  await view.submitResearchAction(input(fields, 'Open'), view.actionPanel)
-  assert.match(textOf(view.renderPersonTasks(person)), /save was not confirmed/)
-  failPut = false
   function handlers(result, name) {
     if (Array.isArray(result)) return result.flatMap(value => handlers(value, name))
     if (!result?.strings) return []
@@ -112,38 +98,34 @@ export async function exerciseResearchPanelContract(view, assert, t) {
       typeof value === 'function' && result.strings[index].endsWith(`@${name}=`)
         ? [value] : handlers(value, name))
   }
-  view.personTasksPanel = undefined
-  await handlers(view.renderPersonTasks(person), 'click')[0]()
-  failGet = true
-  await view.openPersonTasks(person)
-  await handlers(view.renderPersonTasks(person), 'click')[1]()
-  failGet = false
+  assert.match(textOf(view.renderPersonTasks(person)), /Add task/)
+  const parts = ['event-task', person.handle, event.handle, 'synthetic-draft']
+  await view.openResearchAction(parts, '', undefined, event.handle)
+  const fields = {title: 'Sibling search', attachment: event.handle, scope: 'County records 1890–1900',
+    rationale: 'Search both places', status: 'Blocked', priority: '1', notes: 'Request sent'}
+  await view.submitResearchAction(input(fields), view.actionPanel)
   await view.openPersonTasks(person)
   const [sibling] = view.personTasksPanel.entries
-  await view.openResearchAction(sibling.parts, sibling.title)
-  let action = view.actionPanel
-  action.busy = true
-  await view.submitResearchAction(input(fields), action)
-  action.busy = false
-  await handlers(view.renderResearchAction(sibling.parts, sibling.title), 'submit')[0](input(fields, 'Open'))
-  assert.match(textOf(view.renderPersonTasks(person)), /Open/)
-  assert.match(textOf(view.renderResearchAction(sibling.parts, sibling.title)), /Mark done/)
-  await view.submitResearchAction({preventDefault() {}, currentTarget: fields}, action)
-  handlers(view.renderResearchAction(sibling.parts, sibling.title), 'click').at(-1)()
-  assert.equal(view.actionPanel, undefined)
-  const opening = handlers(view.renderResearchAction(['new'], 'Unstarted'), 'click')[0]()
-  assert.match(textOf(view.renderResearchAction(['new'], 'Unstarted')), /Loading action/)
-  await opening
-  const inactive = view.actionPanel
-  view.actionPanel = undefined
-  await view.submitResearchAction(input(fields), inactive)
+  assert.equal(sibling.event.handle, event.handle)
+  assert.equal(sibling.status, 'Blocked')
+  assert.equal(sibling.priority, '1')
+  assert.equal(checklist.band, 'Vitals missing')
+  await view.openResearchAction(sibling.parts, sibling.title, sibling.source)
+  assert.match(textOf(view.renderResearchAction(sibling.parts, sibling.title)), /Request sent/)
+  failPut = true
+  await view.submitResearchAction(input({...fields, status: 'Done'}), view.actionPanel)
+  assert.match(textOf(view.renderResearchAction(sibling.parts, sibling.title)), /save was not confirmed/)
+  failPut = false
+  await view.submitResearchAction(input({...fields, status: 'Done', priority: ''}), view.actionPanel)
+  await view.openPersonTasks(person)
+  assert.match(textOf(view.renderPersonTasks(person)), /Completed .*1/)
 
   const alternate = {handle: 'alternate', type: 'Birth', gramps_id: 'E2'}
   const birthItem = {label: 'Birth', state: 'recorded', event, alternatives: [alternate]}
   records.set('/api/events/alternate', alternate)
   view.claimPanel = undefined
   assert.match(textOf(view.renderItem(birthItem)), /Review claim/)
-  await handlers(view.renderClaimReview(event), 'click')[0]()
+  await handlers(view.renderReviewStatus(event), 'click')[0]()
   assert.ok(view.claimPanel)
   await view.openClaimReview(event)
   const editable = view.claimPanel
@@ -158,19 +140,19 @@ export async function exerciseResearchPanelContract(view, assert, t) {
   await view.submitClaimReview(input({conclusion: 'Discard this', outcome: 'concluded'}), previous)
   const father = {child: person, key: '0', state: 'missing'}
   view.selected = father
-  assert.match(textOf(view.renderSelection()), /Add research task/)
+  assert.match(textOf(view.renderSelection()), /Parent not recorded/)
   view.selected = slot
 
-  await view.openResearchAction(sibling.parts, sibling.title)
+  await view.openResearchAction(sibling.parts, sibling.title, sibling.source)
   app.permissions = {canViewPrivate: true}
-  assert.match(textOf(view.renderPersonTasks(person)), /County records/)
-  assert.match(textOf(view.renderPersonTasks(person)), /Search both places/)
+  assert.match(textOf(view.renderTaskDialog(person)), /County records/)
+  assert.match(textOf(view.renderTaskDialog(person)), /Search both places/)
   assert.equal(textOf(view.renderClaimReview(alternate)), '')
   await view.openClaimReview(event)
   view.claimPanel.saved.remapped = true
   assert.match(textOf(view.renderClaimReview(event)), /imported review is read-only/)
   await view.openResearchAction(['new'], 'Unstarted')
-  assert.match(textOf(view.renderResearchAction(['new'], 'Unstarted')), /No action recorded/)
+  assert.match(textOf(view.renderResearchAction(['new'], 'Unstarted')), /No task recorded/)
   const noReview = {handle: 'unreviewed', type: 'Birth', note_list: ['ordinary']}
   await view.openClaimReview(noReview)
   assert.equal(textOf(view.renderClaimReview(noReview)), '')
@@ -191,15 +173,6 @@ export async function exerciseResearchPanelContract(view, assert, t) {
   await view.submitClaimReview(input({conclusion: 'Saved before switch', outcome: 'concluded'}), inFlight)
   assert.equal(view.claimPanel, undefined)
   app.apiPut = previousPut
-  const part = ['duplicate']
-  await view.openResearchAction(part, 'Duplicate action')
-  const first = view.actionPanel
-  await view.openResearchAction(part, 'Duplicate action')
-  await view.submitResearchAction(input(fields), view.actionPanel)
-  view.actionPanel = first
-  app.apiPost = async () => ({error: true})
-  await view.submitResearchAction(input({...fields, scope: 'Other scope'}), first)
-  assert.match(textOf(view.renderResearchAction(part, 'Duplicate action')), /existing action was found/)
   app.permissions = {}
   assert.equal(textOf(view.renderResearchAction(['new'], 'Unstarted')), '')
 

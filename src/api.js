@@ -68,7 +68,7 @@ export async function loadResearch(apiGet, rootId, depth, {allowLivingEstimate =
       }))
     }
   }
-  return {root, rows, checklists, citations, events}
+  return {root, rows, checklists, citations, events, families}
 }
 
 export async function loadEvidence(apiGet, items, chartCitations) {
@@ -335,6 +335,7 @@ const actionIdentity = 'Research Progress: Action'
 const actionScope = 'Research Progress: Scope'
 const actionRationale = 'Research Progress: Rationale'
 const actionOutcome = 'Research Progress: Outcome'
+const actionNotes = 'Research Progress: Notes'
 const priorDescription = 'Research Progress: Prior description'
 
 export async function researchActionTarget(parts, title) {
@@ -355,6 +356,7 @@ export async function loadResearchAction(apiGet, target) {
     source, etag, scope: attributes.get(actionScope) ?? '',
     rationale: attributes.get(actionRationale) ?? '', outcome: attributes.get(actionOutcome) ?? '',
     status: attributes.get('Status') ?? 'Open',
+    priority: attributes.get('Priority') ?? '', notes: attributes.get(actionNotes) ?? '',
   }
 }
 
@@ -369,8 +371,8 @@ async function todoTag(app, isActive) {
   return tag.handle
 }
 
-function taskDescription({scope, rationale, outcome}) {
-  return `Search scope\n${scope}\n\nRationale\n${rationale}\n\nOutcome\n${outcome || 'Pending'}`
+function taskDescription({scope, rationale, outcome, notes}) {
+  return `Search scope\n${scope}\n\nRationale\n${rationale}\n\nOutcome\n${outcome || 'Pending'}${notes ? `\n\nNotes\n${notes}` : ''}`
 }
 
 function taskDescriptionText(fields, person, existing) {
@@ -392,14 +394,16 @@ function taskDescriptionText(fields, person, existing) {
 }
 
 export async function saveResearchAction(app, target, fields, baseline, isActive) {
+  fields = {...baseline, ...fields}
   const attributes = new Map([
     [actionIdentity, JSON.stringify([1, target.key])],
     [actionScope, fields.scope], [actionRationale, fields.rationale],
     [actionOutcome, fields.outcome], ['Status', fields.status],
+    [actionNotes, fields.notes], ['Priority', fields.priority],
   ])
   const attributeList = [
     ...(baseline?.source.attribute_list ?? []).filter(entry => !attributes.has(entry.type)),
-    ...[...attributes].map(([type, value]) => ({_class: 'SrcAttribute', type, value, private: false})),
+    ...[...attributes].filter(([, value]) => value !== undefined && value !== '').map(([type, value]) => ({_class: 'SrcAttribute', type, value, private: false})),
   ]
   const noteHandle = await researchHandle(JSON.stringify(['task-description', target.key]))
   let text = taskDescriptionText(fields, target.person)
@@ -423,11 +427,12 @@ export async function saveResearchAction(app, target, fields, baseline, isActive
         const previous = taskDescriptionText(baseline, undefined, note.text)
         const generatedTags = JSON.stringify(note.text.tags ?? []) === JSON.stringify(previous.tags)
         if ((note.text.string !== previous.string && note.text.string !== prior) || !generatedTags) {
-          throw new Error('The description was edited in Gramps. Restore the previous description before saving here.')
+          text = note.text
+        } else {
+          previousText = note.text.string
+          const revision = conditionalWrite(result.etag)
+          updateNote = () => app.apiPut(`/api/notes/${noteHandle}`, {...note, text}, revision)
         }
-        previousText = note.text.string
-        const revision = conditionalWrite(result.etag)
-        updateNote = () => app.apiPut(`/api/notes/${noteHandle}`, {...note, text}, revision)
       }
     } else if (!noteList.length) {
       const note = makeNote(baseline.source.tag_list ?? [])
@@ -444,6 +449,7 @@ export async function saveResearchAction(app, target, fields, baseline, isActive
     if (!isActive()) return null
     const result = await app.apiPut(`/api/sources/${target.handle}`, {
       ...baseline.source,
+      title: fields.title ?? baseline.source.title,
       attribute_list: previousText === undefined ? attributeList : [
         ...attributeList.filter(attribute => attribute.type !== priorDescription),
         {_class: 'SrcAttribute', type: priorDescription, value: previousText, private: false},
@@ -469,19 +475,29 @@ export async function saveResearchAction(app, target, fields, baseline, isActive
   return saved
 }
 
-export async function loadPersonTasks(apiGet, personHandle) {
+export async function loadResearchTasks(apiGet) {
   const rules = JSON.stringify({rules: [{name: 'HasTag', values: ['ToDo']}]})
-  const sources = await list(apiGet, 'sources', {rules})
-  return sources.flatMap(source => {
-    if (!source.private) return []
-    try {
-      const [version, key] = JSON.parse(source.attribute_list?.find(attribute => attribute.type === actionIdentity)?.value)
-      const [kind, type, person, id] = JSON.parse(key)
-      return version === 1 && kind === 'research-action' && type === 'person-task' && person === personHandle
-        ? [{parts: [type, person, id], title: source.title, source,
-          status: source.attribute_list.find(attribute => attribute.type === 'Status')?.value ?? 'Open'}] : []
-    } catch {
-      return []
+  const entries = []
+  const seen = new Set()
+  const pagesize = 100
+  for (let page = 1; ; page++) {
+    const sources = await list(apiGet, 'sources', {rules, page, pagesize, sort: 'gramps_id'})
+    for (const source of sources) {
+      if (!source.private || seen.has(source.handle)) continue
+      seen.add(source.handle)
+      const attributes = new Map(source.attribute_list?.map(({type, value}) => [type, value]))
+      try {
+        const [version, key] = JSON.parse(attributes.get(actionIdentity))
+        const [kind, ...parts] = JSON.parse(key)
+        const lengths = {'person-task': 3, 'event-task': 4}
+        if (version !== 1 || kind !== 'research-action' || parts.length !== lengths[parts[0]] ||
+          !parts.every(part => typeof part === 'string' && part)) continue
+        entries.push({parts, title: source.title, source, status: attributes.get('Status') ?? 'Open',
+          priority: attributes.get('Priority') ?? ''})
+      } catch {
+        // Ignore native tasks and unsupported plugin metadata.
+      }
     }
-  })
+    if (sources.length < pagesize) return entries
+  }
 }

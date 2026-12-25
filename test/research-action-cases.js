@@ -1,8 +1,37 @@
-import {loadResearchAction, researchActionTarget, saveResearchAction} from '../src/api.js'
+import {loadResearchAction, loadResearchTasks, researchActionTarget, saveResearchAction} from '../src/api.js'
 
 const pathNote = path => path.startsWith('/api/notes/')
 
 export function researchActionCases(test, assert) {
+  test('reads all task pages and accepts only private managed tasks', async () => {
+    const pages = []
+    const make = (handle, parts, isPrivate = true) => ({
+      handle, private: isPrivate, title: handle, attribute_list: [
+        {type: 'Research Progress: Action', value: JSON.stringify([1, JSON.stringify(['research-action', ...parts])])},
+        {type: 'Status', value: 'Blocked'},
+        {type: 'Priority', value: '5'},
+      ],
+    })
+    const pageOne = Array.from({length: 99}, (_, index) => ({handle: String(index), private: true}))
+    pageOne.push(make('event', ['event-task', 'person', 'event', 'one']))
+    const pageTwo = [
+      make('general', ['person-task', 'person', 'two']),
+      make('public', ['person-task', 'person', 'three'], false),
+      make('invalid', ['event-task', 'person', 'event']),
+    ]
+    const entries = await loadResearchTasks(async path => {
+      const params = new URLSearchParams(path.split('?')[1])
+      const page = Number(params.get('page'))
+      pages.push(page)
+      assert.match(params.get('rules'), /ToDo/)
+      return {data: page === 1 ? pageOne : pageTwo}
+    })
+    assert.deepEqual(pages, [1, 2])
+    assert.deepEqual(entries.map(({title, status, priority}) => [title, status, priority]), [
+      ['event', 'Blocked', '5'], ['general', 'Blocked', '5'],
+    ])
+  })
+
   test('a repeated action reuses its Source and closes with the saved search outcome', async () => {
     const key = ['vital', 'family', 'shared-family', 'Marriage', 'record']
     const first = await researchActionTarget(key, 'Find a marriage record')
@@ -85,6 +114,20 @@ export function researchActionCases(test, assert) {
     fail = false
     await saveResearchAction(app, target, fields, baseline, () => true)
     assert.ok(source.attribute_list.includes(unrelated))
+    note.text.string = 'Manually written description'
+    let current = await loadResearchAction(app.apiGet, target)
+    assert.equal(current.notes, '')
+    assert.equal(current.priority, '')
+    for (const [status, priority] of [['In Progress', '1'], ['Blocked', '5'], ['Done', '9'], ['Open', '']]) {
+      current = await saveResearchAction(app, target, {status, priority, notes: 'Request sent'}, current, () => true)
+      assert.equal(current.status, status)
+      assert.equal(current.priority, priority)
+      assert.equal(current.outcome, '')
+      assert.equal(current.notes, 'Request sent')
+      assert.equal(note.text.string, 'Manually written description')
+      assert.ok(source.attribute_list.includes(unrelated))
+    }
+    assert.equal(source.attribute_list.some(({type}) => type === 'Priority'), false)
     await assert.rejects(loadResearchAction(async () => ({data: {...source, private: false}}), target), /could not be read/)
     await assert.rejects(loadResearchAction(async () => ({data: {...source, attribute_list: []}}), target), /unsupported format/)
   })

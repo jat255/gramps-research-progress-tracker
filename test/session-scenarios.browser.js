@@ -439,9 +439,12 @@ export async function exerciseSessionChanges(page, main) {
 export async function exerciseResearchWorkflow(page, main) {
   await page.evaluate(async () => {
     const records = {
-      people: [{handle: 'person', gramps_id: 'I1', event_ref_list: [{ref: 'birth'}, {ref: 'residence'}]}],
-      events: [{handle: 'birth', type: 'Birth', citation_list: ['first', 'second']}, {handle: 'residence', type: 'Residence', date: {text: '1900'}}],
-      citations: [{handle: 'first', page: 'First record'}, {handle: 'second', page: 'Second record'}],
+      people: [{handle: 'person', gramps_id: 'I1', family_list: ['family'], event_ref_list: [{ref: 'birth'}, {ref: 'residence'}, {ref: 'death'}]}],
+      families: [{handle: 'family', father_handle: 'person', event_ref_list: [{ref: 'marriage'}]}],
+      events: [{handle: 'birth', type: 'Birth', citation_list: ['first', 'second']},
+        {handle: 'residence', type: 'Residence', date: {text: '1900'}},
+        {handle: 'death', type: 'Death', citation_list: ['death-citation']}, {handle: 'marriage', type: 'Marriage'}],
+      citations: [{handle: 'first', page: 'First record'}, {handle: 'second', page: 'Second record'}, {handle: 'death-citation', media_list: ['media']}],
       notes: [], sources: [], tags: [{name: 'ToDo', handle: 'todo'}],
     }
     const apiGet = async path => {
@@ -483,9 +486,11 @@ export async function exerciseResearchWorkflow(page, main) {
     window.view.active = true
   })
   const detail = main.getByRole('region', {name: 'Vital record checklist'})
+  const reviewDialog = detail.locator('.claim-review-dialog')
   const before = await detail.locator('.detail-summary').innerText()
   await detail.locator('summary').filter({hasText: 'Residence claims'}).click()
   await detail.locator('.residence-list').getByRole('button', {name: 'Review claim', exact: true}).click()
+  assert.equal(await reviewDialog.evaluate(node => node.matches(':modal')), true)
   for (const [value, label, reasoning] of [
     ['verified', 'Verified', 'The census identifies the household.'],
     ['contradicted', 'Contradicted', 'The record identifies a different household.'],
@@ -503,7 +508,7 @@ export async function exerciseResearchWorkflow(page, main) {
   await detail.getByLabel('Reasoning').fill('The date is approximate.')
   await detail.getByRole('button', {name: 'Save review'}).click()
   await detail.getByText(/Uncertain.*The date is approximate/).waitFor()
-  await detail.locator('.residence-list').getByRole('button', {name: 'Close', exact: true}).click()
+  await reviewDialog.getByRole('button', {name: 'Close', exact: true}).click()
   await detail.locator('.residence-list').getByRole('button', {name: 'Open review · Uncertain: The date is approximate.'}).waitFor()
   await main.getByRole('button', {name: 'Refresh chart'}).click()
   const residence = detail.locator('.residence-research')
@@ -512,34 +517,49 @@ export async function exerciseResearchWorkflow(page, main) {
     await residence.locator('summary').click()
   }
   await residence.getByRole('button', {name: 'Open review · Uncertain: The date is approximate.'}).click()
-  await residence.getByText(/Created .* by sample-editor/).waitFor()
-  await residence.getByText(/Last updated .* by sample-editor/).waitFor()
-  await residence.getByRole('button', {name: 'Close review · Uncertain: The date is approximate.'}).click()
+  await reviewDialog.getByText(/Created .* by sample-editor/).waitFor()
+  await reviewDialog.getByText(/Last updated .* by sample-editor/).waitFor()
+  await reviewDialog.press('Escape')
   await residence.getByRole('button', {name: 'Open review · Uncertain: The date is approximate.'}).waitFor()
   assert.equal(await detail.locator('.detail-summary').innerText(), before)
 
+  const dialog = detail.getByRole('dialog')
+  const death = detail.locator('.checklist-item').filter({has: page.locator('.event-label strong', {hasText: 'Death'})})
+  await page.setViewportSize({width: 430, height: 900})
+  for (const title of ['Death register', 'Death index', 'Burial notice']) {
+    await death.getByRole('button', {name: /Add research task for Death/}).click()
+    await dialog.getByLabel('Task title').fill(title)
+    assert.equal(await dialog.evaluate(node => node.matches(':modal')), true)
+    assert.ok((await dialog.boundingBox()).width < 430)
+    await dialog.getByRole('button', {name: 'Create task', exact: true}).click()
+    await dialog.getByRole('heading', {name: title, exact: true}).waitFor()
+    await dialog.getByRole('button', {name: 'Dismiss dialog'}).click()
+    await death.getByRole('button', {name: title, exact: true}).waitFor()
+  }
+  assert.equal(await death.locator('.event-tasks .task-row').count(), 3)
+  assert.match(await death.innerText(), /Cited/)
+  assert.equal(await detail.locator('.checklist-item').last().locator('.event-label strong').textContent(), 'Marriage')
+  assert.equal(await detail.getByRole('button', {name: 'Research tasks 3 active'}).getAttribute('aria-expanded'), 'false')
+  await page.setViewportSize({width: 1280, height: 900})
+
   const birth = detail.locator('.checklist-item').first()
-  const addTask = birth.getByRole('button', {name: 'Add research task', exact: true})
-  await addTask.waitFor()
-  await birth.getByRole('button', {name: 'Review claim', exact: true}).click()
-  assert.equal(await addTask.isVisible(), false)
-  await birth.getByRole('button', {name: 'Close', exact: true}).click()
+  const addTask = birth.getByRole('button', {name: /Add research task for Birth/})
   await addTask.click()
-  assert.equal(await birth.getByRole('button', {name: 'Review claim', exact: true}).isVisible(), false)
-  await birth.getByLabel('Search scope').fill('County registers, 1890–1900')
-  await birth.getByLabel('Rationale').fill('Search both places of residence')
-  await birth.getByLabel('Rationale').press('Meta+Enter')
-  await birth.getByLabel('Rationale').waitFor({state: 'hidden'})
-  await addTask.click()
-  await birth.getByRole('button', {name: 'Close action', exact: true}).waitFor()
-  await birth.getByLabel('Outcome').selectOption('Searched without finding a record')
-  await birth.getByRole('button', {name: 'Close action', exact: true}).click()
-  await birth.getByRole('button', {name: 'Reopen action'}).waitFor()
-  await birth.getByRole('button', {name: 'Close', exact: true}).click()
-  await birth.getByRole('button', {name: 'Add research task', exact: true}).click()
-  assert.equal(await birth.getByLabel('Outcome').inputValue(), 'Searched without finding a record')
-  await birth.getByRole('button', {name: 'Reopen action'}).click()
-  await birth.getByRole('button', {name: 'Close action', exact: true}).waitFor()
+  assert.equal(await dialog.getByLabel('Attach to').inputValue(), 'birth')
+  await dialog.getByLabel('Task title').fill('Find a birth citation')
+  await dialog.getByLabel('Search scope').fill('County registers, 1890–1900')
+  await dialog.getByLabel('Rationale').fill('Search both places of residence')
+  await dialog.getByLabel('Status', {exact: true}).selectOption('Blocked')
+  await dialog.getByLabel('Priority (optional)').selectOption('1')
+  await dialog.getByLabel('Notes (optional)').fill('Requested an index lookup')
+  await dialog.getByLabel('Notes (optional)').press('Meta+Enter')
+  await dialog.getByRole('heading', {name: 'Find a birth citation'}).waitFor()
+  await dialog.getByText('Requested an index lookup').waitFor()
+  await dialog.getByRole('button', {name: 'Edit task'}).click()
+  await dialog.getByLabel('Task title').fill('Discarded title')
+  await dialog.getByRole('button', {name: 'Cancel', exact: true}).click()
+  await dialog.getByRole('button', {name: 'Dismiss dialog'}).click()
+  await birth.getByLabel('Status · Find a birth citation').selectOption('Done')
   assert.equal(await detail.locator('.detail-summary').innerText(), before)
   assert.match(await birth.innerText(), /Needs citation/)
 
@@ -547,40 +567,45 @@ export async function exerciseResearchWorkflow(page, main) {
   for (const [index, outcome, label] of [[0, 'verified', 'Supports'], [1, 'contradicted', 'Contradicts']]) {
     const row = citationRows.nth(index)
     await row.getByRole('button', {name: 'Review citation', exact: true}).click()
-    await row.getByLabel('Assessment').selectOption(outcome)
+    await reviewDialog.getByLabel('Assessment').selectOption(outcome)
     const reasoning = index === 0 ? 'Evidence from record 1.' : ''
-    if (reasoning) await row.getByLabel('Reasoning').fill(reasoning)
-    await row.getByLabel('Reasoning').press('Control+Enter')
+    if (reasoning) await reviewDialog.getByLabel('Reasoning').fill(reasoning)
+    await reviewDialog.getByLabel('Reasoning').press('Control+Enter')
     await row.getByRole('button', {name: `Open review · ${[label, reasoning].filter(Boolean).join(': ')}`, exact: true}).waitFor()
   }
   await main.getByRole('button', {name: 'Refresh chart'}).click()
   await citationRows.nth(0).getByRole('button', {name: /^Open review · Supports:/}).click()
-  await citationRows.nth(0).getByText(/Created .* by sample-editor/).waitFor()
-  await citationRows.nth(0).getByRole('button', {name: 'Close', exact: true}).click()
+  await reviewDialog.getByText(/Created .* by sample-editor/).waitFor()
+  await reviewDialog.getByRole('button', {name: 'Close', exact: true}).click()
   await citationRows.nth(1).getByRole('button', {name: 'Open review · Contradicts', exact: true}).waitFor()
 
-  const toggle = detail.getByRole('button', {name: 'Research tasks'})
+  const toggle = detail.getByRole('button', {name: /^Research tasks/})
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
   await toggle.click()
   const tasks = detail.getByRole('region', {name: 'Research tasks'})
+  await tasks.getByText('Completed 1').click()
+  await tasks.getByLabel('Status · Find a birth citation').selectOption('Open')
+  // Exercise the text-only native-select branch in the same browser harness.
+  await page.evaluate(() => {
+    const supports = CSS.supports.bind(CSS)
+    CSS.supports = (...args) => args[0] !== 'appearance: base-select' && supports(...args)
+  })
   for (const year of [1940, 1950]) {
-    await tasks.getByRole('button', {name: 'Add research task'}).click()
-    await tasks.getByLabel('Task title').fill(`Find the ${year} census entry`)
-    await tasks.getByLabel('Search scope').fill(`Example County, ${year}`)
-    await tasks.getByLabel('Rationale').fill('Verify residence')
-    await tasks.getByRole('button', {name: 'Save task', exact: true}).click()
-    await tasks.getByText(`Find the ${year} census entry`, {exact: true}).waitFor()
-    const task = tasks.getByRole('listitem').filter({hasText: `Find the ${year} census entry`})
-    assert.equal(await task.getByText('Open', {exact: true}).count(), 1)
-    await task.getByRole('button', {name: 'Save changes', exact: true}).waitFor()
-    const header = await task.locator('.person-task-heading').boundingBox()
-    const editor = await task.locator('.research-editor').boundingBox()
-    assert.ok(editor.y >= header.y + header.height)
-    assert.ok(Math.abs(editor.x - header.x) < 1)
-    await tasks.getByRole('button', {name: 'Close', exact: true}).click()
+    await detail.getByRole('button', {name: 'Add task', exact: true}).click()
+    assert.equal(await dialog.getByLabel('Attach to').inputValue(), '')
+    const status = dialog.getByLabel('Status', {exact: true})
+    assert.equal(await status.locator('selectedcontent').count(), 0)
+    await status.selectOption('In Progress')
+    assert.equal(await status.inputValue(), 'In Progress')
+    await dialog.getByLabel('Task title').fill(`Find the ${year} census entry`)
+    await dialog.getByRole('button', {name: 'Create task', exact: true}).click()
+    await dialog.getByRole('heading', {name: `Find the ${year} census entry`}).waitFor()
+    await dialog.getByRole('button', {name: 'Dismiss dialog'}).click()
+    await tasks.getByRole('button', {name: `Find the ${year} census entry`}).waitFor()
   }
   await toggle.click()
   await tasks.waitFor({state: 'hidden'})
   await toggle.click()
-  await tasks.getByText('Find the 1940 census entry', {exact: true}).waitFor()
-  await tasks.getByText('Find the 1950 census entry', {exact: true}).waitFor()
+  await tasks.getByRole('button', {name: 'Find the 1940 census entry'}).waitFor()
+  await tasks.getByRole('button', {name: 'Find the 1950 census entry'}).waitFor()
 }

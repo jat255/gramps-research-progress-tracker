@@ -2,6 +2,8 @@
 
 > **For agentic workers:** Use superpowers:executing-plans or, if explicitly requested, superpowers:subagent-driven-development. Steps use checkboxes for tracking.
 
+**Scope update:** The entire task workflow is new on this branch. The checkpoint-only gap-action UI and compatibility keys are out of scope. Existing native records remain in Gramps.
+
 **Goal:** Make native Gramps Web tasks discoverable and editable beside the events they belong to and in a compact person-level summary.
 
 **Architecture:** Keep private native Gramps task records as the source of truth. Load a single permission-scoped task collection for the selected person, project it into event rows and the summary, and share task detail, form, and picker components across entry points.
