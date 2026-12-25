@@ -4,15 +4,16 @@ import {build, context} from 'esbuild'
 await mkdir('dist', {recursive: true})
 await copyFile('manifest.json', 'dist/manifest.json')
 
+const coverage = process.argv.includes('--coverage')
 const options = {
-  entryPoints: ['src/plugin.js'],
-  outfile: process.argv.includes('--coverage') ? 'dist/coverage/plugin.js' : 'dist/plugin.js',
+  entryPoints: [coverage ? 'test/research-contract.browser.js' : 'src/plugin.js'],
+  outfile: coverage ? 'dist/coverage/plugin.js' : 'dist/plugin.js',
   bundle: true,
   format: 'esm',
   target: 'es2022',
-  minify: !process.argv.includes('--coverage'),
-  treeShaking: !process.argv.includes('--coverage'),
-  sourcemap: process.argv.includes('--coverage') ? 'external' : false,
+  minify: !coverage,
+  treeShaking: !coverage,
+  sourcemap: coverage ? 'external' : false,
 }
 
 if (process.argv.includes('--serve')) {

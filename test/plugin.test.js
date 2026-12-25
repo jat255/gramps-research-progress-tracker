@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {register} from '../src/plugin.js'
 import {styles} from '../src/styles.js'
+import {exerciseResearchPanelContract} from './research-panel-cases.js'
 
 function textOf(value) {
   if (Array.isArray(value)) return value.map(textOf).join(' ')
@@ -264,7 +265,7 @@ test('view actions submit, change depth, navigate records, and toggle completion
   assert.equal(toggled, parent)
   let event
   view.dispatchEvent = value => { event = value }
-  handlers(view.link('person', {gramps_id: 'I 2'}, 'Open'), '@click=')[0]()
+  handlers(view.link('person', {gramps_id: 'I 2'}, 'Open'), '@click=')[0]({currentTarget: {}})
   assert.equal(event.detail.path, 'person/I%202')
   let selectedSlot
   view.select = async slot => { selectedSlot = slot }
@@ -658,4 +659,9 @@ test('handles completion after a chart is cleared and renders empty parent slots
   finish({data: []})
   await saving
   assert.equal(view.completionProblem, undefined)
+})
+
+test('renders and persists research workflow panels without changing factual scoring', async t => {
+  const {view} = await makeView()
+  await exerciseResearchPanelContract(view, assert, t)
 })

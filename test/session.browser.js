@@ -8,7 +8,7 @@ import {globSync} from 'node:fs'
 import {chromium} from 'playwright-core'
 import {MCR} from 'monocart-coverage-reports'
 import {checkBrowserCoverage} from './browser-coverage.js'
-import {exerciseChartControls, exerciseRecordVariants, exerciseSessionChanges} from './session-scenarios.browser.js'
+import {exerciseChartControls, exerciseRecordVariants, exerciseResearchWorkflow, exerciseSessionChanges} from './session-scenarios.browser.js'
 
 const browserPath = process.env.CHROME_PATH || (process.platform === 'darwin'
   ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'chromium')
@@ -205,7 +205,12 @@ try {
   await exerciseRecordVariants(page, main)
   await exerciseChartControls(page, main)
   await exerciseSessionChanges(page, main)
+  await exerciseResearchWorkflow(page, main)
   if (process.env.BROWSER_COVERAGE) {
+    await page.evaluate(async () => {
+      const {exerciseResearchContracts} = await import('/plugin.js')
+      await exerciseResearchContracts()
+    })
     const entries = await page.coverage.stopJSCoverage()
     const bundle = entries.find(entry => new URL(entry.url).pathname === '/plugin.js')
     assert.ok(bundle, 'Browser coverage must include the plugin bundle')

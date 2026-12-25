@@ -328,3 +328,28 @@ test('loads unclassified primary event references', async () => {
   const result = await loadResearch(apiGet, 'root', 1)
   assert.equal(result.checklists.get('root').items[0].event.handle, 'birth')
 })
+
+test('uses the native living estimate for a recorded, dated birth when death applicability is unknown', async () => {
+  const root = person('root', {event_ref_list: [ref('birth')], family_list: ['married']})
+  const {apiGet} = fixtures({
+    people: [root],
+    families: [family('married', 'root', '', '', {type: 'Married'})],
+    events: [{handle: 'birth', type: 'Birth', profile: {date: '1989-02-17'}, place: 'place'}],
+  })
+  for (const result of [{data: {living: true}}, {data: {living: false}}, {error: true}]) {
+    const lookups = []
+    const research = await loadResearch(async path => {
+      if (path !== '/api/living/root') return apiGet(path)
+      lookups.push(path)
+      return result
+    }, 'root', 0, {allowLivingEstimate: true})
+    assert.equal(research.checklists.get('root').items.some(item => item.label === 'Death'), !result.data?.living)
+    assert.equal(research.checklists.get('root').applicable, 2)
+    assert.equal(lookups.length, 1)
+  }
+  const death = {handle: 'death', type: 'Burial'}
+  const birth = {handle: 'birth', type: 'Birth', profile: {date: '1989'}}
+  const checklist = vitalChecklist({...root, event_ref_list: [ref('birth'), ref('death')]},
+    byHandle([]), byHandle([birth, death]), {probablyLiving: true})
+  assert.equal(checklist.items.find(item => item.label === 'Death').event, death)
+})

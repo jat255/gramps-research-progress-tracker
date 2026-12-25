@@ -1,9 +1,9 @@
 import {LitElement, html, nothing} from 'lit'
 import {
-  mdiAccount, mdiAccountMultiple, mdiAlertCircleOutline, mdiBookmark, mdiCalendar,
-  mdiCheckCircleOutline, mdiClipboardSearchOutline, mdiCloseCircleOutline, mdiHelpCircleOutline, mdiMagnify, mdiMinusCircleOutline, mdiTextBoxOutline,
+  mdiAccount, mdiAccountMultiple, mdiCheck, mdiExclamation, mdiHelp, mdiAlertCircleOutline, mdiBookmark, mdiCalendar, mdiChevronRight, mdiFileDocumentEditOutline, mdiFormatListChecks,
+  mdiCheckCircleOutline, mdiClipboardSearchOutline, mdiCloseCircleOutline, mdiHelpCircleOutline, mdiImageOffOutline, mdiMagnify, mdiMinusCircleOutline, mdiTextBoxOutline,
 } from '@mdi/js'
-import {isResearchDone, loadEvidence, loadResearch, loadSpouses, setResearchDone} from './api.js'
+import {claimReviewTarget, describeReviewChanges, isResearchDone, loadAttachedClaimReview, loadClaimReview, loadEvidence, loadPersonTasks, loadResearch, loadResearchAction, loadReviewNotes, loadSpouses, researchActionTarget, saveClaimReview, saveResearchAction, setResearchDone} from './api.js'
 import {summarizeGeneration} from './overview.js'
 import {styles} from './styles.js'
 
@@ -28,7 +28,31 @@ const bandSymbols = {
   'Done': '✓', 'Vitals missing': '', 'Needs citation': '', 'Vitals cited': '',
   'Needs review': '!', 'Unresolved parent': '?',
 }
-const recordIcons = {person: mdiAccount, family: mdiAccountMultiple, event: mdiCalendar, citation: mdiBookmark}
+const recordIcons = {person: mdiAccount, family: mdiAccountMultiple, event: mdiCalendar, citation: mdiBookmark, task: mdiFormatListChecks}
+
+const shortcutSaves = new WeakSet()
+
+function saveFormOnShortcut(event) {
+  if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) ||
+      event.altKey || event.shiftKey || event.isComposing) return
+  event.preventDefault()
+  const form = event.currentTarget
+  const save = form.querySelector('button[type="submit"]')
+  if (event.repeat || !save || save.disabled) return
+  shortcutSaves.add(form)
+  try {
+    form.requestSubmit(save)
+  } finally {
+    shortcutSaves.delete(form)
+  }
+}
+const reviewOutcomes = {
+  verified: {label: 'Verified', icon: mdiCheck},
+  contradicted: {label: 'Contradicted', icon: mdiExclamation},
+  uncertain: {label: 'Uncertain', icon: mdiHelp},
+}
+const citationOutcomes = {verified: 'Supports', contradicted: 'Contradicts', uncertain: 'Inconclusive'}
+const citationReviewKey = (event, family, handle) => JSON.stringify([family?.handle, event.handle, handle])
 
 function personSurname(person) {
   const surnames = (person.primary_name?.surname_list ?? [])
@@ -101,6 +125,40 @@ function nextStep(checklist, spouses) {
   if (item.missingPlace) return `Find the place for the ${fact} event.`
   if (item.state === 'review' && item.reason) return item.reason
   return `Review the available ${fact} evidence.`
+}
+
+const recordHolds = new WeakMap()
+
+function showRecordPreview(button, type, grampsId, pinned = false) {
+  if (!customElements.get('grampsjs-object-preview')) return
+  window.dispatchEvent(new CustomEvent('object:preview-show', {
+    detail: {objectType: type, grampsId, anchorRect: button.getBoundingClientRect(), pinned},
+  }))
+}
+
+function hideRecordPreview() {
+  window.dispatchEvent(new CustomEvent('object:preview-hide'))
+}
+
+function startRecordHold(event, type, grampsId) {
+  if (!event.isPrimary) return
+  const button = event.currentTarget
+  cancelRecordHold(event)
+  recordHolds.delete(button)
+  if (event.pointerType !== 'touch' ||
+      !customElements.get('grampsjs-object-preview')) return
+  const hold = {pointerId: event.pointerId, x: event.clientX, y: event.clientY, opened: false}
+  hold.timer = setTimeout(() => {
+    if (!button.isConnected) return
+    hold.opened = true
+    showRecordPreview(button, type, grampsId, true)
+  }, 500)
+  recordHolds.set(button, hold)
+}
+
+function cancelRecordHold(event) {
+  const hold = recordHolds.get(event.currentTarget)
+  if (hold?.pointerId === event.pointerId) clearTimeout(hold.timer)
 }
 
 class ResearchProgress extends LitElement {
@@ -180,6 +238,9 @@ class ResearchProgress extends LitElement {
       this.request = undefined
       this.loading = false
       this.selected = undefined
+      this.claimPanel = undefined
+      this.actionPanel = undefined
+      this.personTasksPanel = undefined
       this.evidence = undefined
       this.spouses = undefined
       this.problem = ''
@@ -250,6 +311,9 @@ class ResearchProgress extends LitElement {
       if (selected) void this.select(selected, {writeHistory: false})
       else {
         this.selected = undefined
+      this.claimPanel = undefined
+      this.actionPanel = undefined
+      this.personTasksPanel = undefined
         this.evidence = undefined
         this.spouses = undefined
       }
@@ -273,7 +337,7 @@ class ResearchProgress extends LitElement {
       const result = await loadResearch(path => {
         if (this.request !== request) throw new Error('The chart request was replaced.')
         return apiGet(path)
-      }, this.rootId, this.depth)
+      }, this.rootId, this.depth, {allowLivingEstimate: this.appState.permissions?.canViewPrivate})
       if (this.request !== request) return false
       this.result = result
       this.rootPerson = result?.root
@@ -316,6 +380,10 @@ class ResearchProgress extends LitElement {
   }
 
   async select(slot, {writeHistory = true} = {}) {
+    this.claimPanel = undefined
+    this.reviewStatuses = new Map()
+    this.actionPanel = undefined
+    this.personTasksPanel = undefined
     this.selected = slot
     if (writeHistory) this.writeView()
     this.completionProblem = undefined
@@ -324,6 +392,34 @@ class ResearchProgress extends LitElement {
     this.evidenceProblem = false
     if (!slot.person) return
     const {items} = this.result.checklists.get(slot.person.handle)
+    const reviews = this.reviewStatuses
+    const app = this.appState
+    if (app.permissions?.canViewPrivate) {
+      const claims = [...items, ...this.residenceEvents(slot.person).map(event => ({event}))]
+        .flatMap(item => item.family ? [item] : [
+          item, ...(item.alternatives ?? []).map(event => ({
+            event, alternatives: [item.event, ...item.alternatives.filter(other => other !== event)],
+          })),
+        ])
+      void Promise.allSettled(claims.map(async ({event, family, alternatives}) => {
+        const record = family ?? event
+        if (!event) return
+        const kind = family ? 'families' : 'events'
+        const notes = await loadReviewNotes(app.apiGet, `/api/${kind}/${encodeURIComponent(record.handle)}`)
+        if (!notes.size || this.selected !== slot || this.appState !== app) return
+        const load = async citation => {
+          const key = citation ? citationReviewKey(event, family, citation) : record
+          const target = await claimReviewTarget(event, family, alternatives, app.apiGet, citation)
+          const saved = await loadAttachedClaimReview(app.apiGet, target, notes)
+          if (saved && this.selected === slot && this.appState === app && !reviews.has(key)) {
+            reviews.set(key, this.reviewStatus(saved, target))
+            this.requestUpdate()
+          }
+        }
+        await Promise.allSettled([load(), ...(event.citation_list ?? [])
+          .filter(handle => this.result.citations.has(handle)).map(load)])
+      }))
+    }
     const [evidence, spouses] = await Promise.allSettled([
       loadEvidence(this.appState.apiGet, items, this.result.citations),
       loadSpouses(this.appState.apiGet, items),
@@ -377,13 +473,40 @@ class ResearchProgress extends LitElement {
 
   link(type, object, label) {
     if (!object?.gramps_id) return nothing
+    const preview = ['citation', 'event', 'family', 'person'].includes(type)
     return html`
       <button type="button" class="record-link" aria-label=${label} title=${label}
-        @click=${() => this.dispatchEvent(new CustomEvent('nav', {
-          detail: {path: `${type}/${encodeURIComponent(object.gramps_id)}`},
-          bubbles: true,
-          composed: true,
-        }))}>
+        @pointerenter=${preview ? event => {
+          if (event.pointerType === 'mouse') showRecordPreview(event.currentTarget, type, object.gramps_id)
+        } : nothing}
+        @pointerleave=${preview ? event => {
+          if (event.pointerType === 'mouse') hideRecordPreview()
+        } : nothing}
+        @focus=${preview ? event => {
+          if (event.currentTarget.matches(':focus-visible')) showRecordPreview(event.currentTarget, type, object.gramps_id)
+        } : nothing}
+        @blur=${preview ? hideRecordPreview : nothing}
+        @pointerdown=${preview ? event => startRecordHold(event, type, object.gramps_id) : nothing}
+        @pointermove=${preview ? event => {
+          const hold = recordHolds.get(event.currentTarget)
+          if (hold && Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > 10) cancelRecordHold(event)
+        } : nothing}
+        @pointerup=${preview ? cancelRecordHold : nothing}
+        @pointercancel=${preview ? cancelRecordHold : nothing}
+        @contextmenu=${preview ? event => {
+          if (recordHolds.has(event.currentTarget)) event.preventDefault()
+        } : nothing}
+        @click=${event => {
+          const button = event.currentTarget
+          const held = recordHolds.get(button)?.opened
+          recordHolds.delete(button)
+          if (held && event.detail !== 0) return
+          this.dispatchEvent(new CustomEvent('nav', {
+            detail: {path: `${type}/${encodeURIComponent(object.gramps_id)}`},
+            bubbles: true,
+            composed: true,
+          }))
+        }}>
         <grampsjs-icon .path=${recordIcons[type]} color="currentColor" aria-hidden="true"></grampsjs-icon>
       </button>
     `
@@ -710,9 +833,14 @@ class ResearchProgress extends LitElement {
         <p>${reason || (state === 'missing' ? 'Look for a record that names this parent.' : 'Review the available parent-family records.')}</p>
         ${this.link('person', child, 'Open child in Gramps')}
         ${this.link('family', family, 'Open family in Gramps')}
+        ${state === 'missing' && child ? this.renderResearchAction(
+          ['parent', child.handle, key.at(-1)],
+          `Find birth ${key.endsWith('0') ? 'father' : 'mother'} of ${personName(child)}`,
+        ) : nothing}
       </section>`
     const checklist = this.result.checklists.get(person.handle)
     const step = nextStep(checklist, this.spouses)
+    const residences = this.residenceEvents(person)
     return html`
       <section class="detail" aria-label="Vital record checklist">
         <div class="detail-heading">
@@ -739,8 +867,64 @@ class ResearchProgress extends LitElement {
         ${step ? html`<p><strong>Next step</strong> ${step}</p>` : nothing}
         ${this.evidenceProblem ? html`<p role="alert">Citation details could not load.</p>` : nothing}
         <ul class="checklist">${checklist.items.map(item => this.renderItem(item))}</ul>
+        <div class="optional-research">
+          ${residences.length ? html`
+            <details class="residence-research">
+              <summary class="research-disclosure"><grampsjs-icon .path=${mdiChevronRight} color="currentColor" aria-hidden="true"></grampsjs-icon>Residence claims <span class="event-subheading">(${residences.length})</span></summary>
+              <ul class="residence-list">${residences.map(event => html`
+                <li>
+                  <span class="residence-claim">${this.renderReviewStatus(event)}
+                    <span class="residence-claim-text">${this.renderEvent(event, 'Open residence in Gramps')}</span></span>
+                  ${this.renderClaimReview(event)}
+                </li>
+              `)}</ul>
+            </details>
+          ` : nothing}
+          ${this.renderPersonTasks(person)}
+        </div>
       </section>
     `
+  }
+
+  residenceEvents(person) {
+    return [...new Set((person.event_ref_list ?? []).map(ref => ref.ref))]
+      .map(handle => this.result.events?.get(handle)).filter(event => event?.type === 'Residence')
+  }
+
+  reviewStatus(saved, target) {
+    const {basis, outcome, conclusion} = saved.review
+    const stale = JSON.stringify(basis) !== JSON.stringify(target.basis)
+    return {outcome: stale ? 'stale' : outcome, conclusion}
+  }
+
+  renderReviewStatus(event, family, alternatives, citation) {
+    if (!this.appState?.permissions?.canViewPrivate) return nothing
+    const record = citation ? citationReviewKey(event, family, citation) : family ?? event
+    const status = this.reviewStatuses?.get(record)
+    if (!status) return nothing
+    const {outcome, conclusion} = status
+    const {label, icon} = reviewOutcomes[outcome] ?? {
+      label: outcome === 'stale' ? 'Evidence changed' : 'Reviewed',
+      icon: mdiHelp,
+    }
+    const description = [(citation && citationOutcomes[outcome]) || label, conclusion].filter(Boolean).join(': ')
+    const panel = this.claimPanel
+    const expanded = Boolean(panel && panel.event === event && panel.family === family &&
+      panel.citation === citation && panel.selected === this.selected && panel.app === this.appState)
+    return html`<button type="button" class="claim-status" data-outcome=${outcome}
+      aria-label=${`${expanded ? 'Close' : 'Open'} review · ${description}`} aria-expanded=${expanded}
+      title=${outcome === 'stale' ? 'Evidence changed since this review was saved. Open the review to check it.' : description}
+      ?disabled=${expanded && panel.busy}
+      @click=${() => {
+        if (expanded) {
+          this.claimPanel = undefined
+          this.requestUpdate()
+          return
+        }
+        this.openClaimReview(event, family, alternatives, citation)
+      }}>
+      <grampsjs-icon .path=${icon} color="currentColor" aria-hidden="true"></grampsjs-icon>
+    </button>`
   }
 
   renderEvent(event, linkLabel) {
@@ -754,14 +938,310 @@ class ResearchProgress extends LitElement {
     `
   }
 
+  async openPersonTasks(person) {
+    const panel = {app: this.appState, selected: this.selected}
+    this.personTasksPanel = panel
+    this.requestUpdate()
+    try {
+      panel.entries = await loadPersonTasks(panel.app.apiGet, person.handle)
+    } catch (error) {
+      panel.problem = error.message
+    }
+    this.requestUpdate()
+  }
+
+  renderPersonTasks(person) {
+    if (!this.appState?.permissions?.canViewPrivate) return nothing
+    const panel = this.personTasksPanel
+    const expanded = panel?.app === this.appState && panel.selected === this.selected
+    const toggle = html`<button type="button" class="research-disclosure"
+      aria-expanded=${expanded} @click=${() => {
+        if (!expanded) return this.openPersonTasks(person)
+        this.personTasksPanel = undefined
+        this.actionPanel = undefined
+        this.requestUpdate()
+      }}>
+      <grampsjs-icon .path=${mdiChevronRight} color="currentColor" aria-hidden="true"></grampsjs-icon>
+      Research tasks
+    </button>`
+    if (!expanded) return toggle
+    if (panel.problem) return html`${toggle}<p role="alert">${panel.problem}
+      <button type="button" class="detail-action" @click=${() => this.openPersonTasks(person)}>Retry</button>
+    </p>`
+    if (!panel.entries) return html`${toggle}<p role="status">Loading tasks…</p>`
+    return html`${toggle}<section class="person-tasks" aria-label="Research tasks">
+      <div class="person-task-toolbar">
+        ${this.appState.permissions.canAdd ? html`
+          <button type="button" class="detail-action icon-action" ?disabled=${Boolean(panel.draft)} @click=${() => {
+            panel.draft = ['person-task', person.handle, crypto.randomUUID()]
+            return this.openResearchAction(panel.draft, '')
+          }}>
+            <grampsjs-icon .path=${mdiFormatListChecks} color="currentColor" aria-hidden="true"></grampsjs-icon>
+            Add research task
+          </button>` : nothing}
+      </div>
+      ${panel.draft ? this.renderResearchAction(panel.draft, '') : nothing}
+      <ul class="person-task-list">${panel.entries.map(({parts, title, status, source}) => html`
+        <li class="person-task">
+          <div class="person-task-heading">
+            <strong>${title}</strong>
+            <span class="task-status">${status}</span>
+            ${this.link('task', source, 'Open task in Gramps')}
+          </div>
+          ${this.renderResearchAction(parts, title)}
+        </li>`
+      )}</ul>
+    </section>`
+  }
+
+  async openResearchAction(parts, title) {
+    this.claimPanel = undefined
+    const panel = {app: this.appState, selected: this.selected, key: JSON.stringify(parts), parts}
+    this.actionPanel = panel
+    this.requestUpdate()
+    try {
+      const target = await researchActionTarget(parts, title)
+      panel.saved = await loadResearchAction(panel.app.apiGet, target)
+      panel.target = target
+    } catch (error) {
+      panel.problem = error.message
+    }
+    this.requestUpdate()
+  }
+
+  async submitResearchAction(submit, panel) {
+    submit.preventDefault()
+    const closeOnSave = shortcutSaves.has(submit.currentTarget)
+    if (panel.busy) return
+    const values = new FormData(submit.currentTarget)
+    const title = panel.target.title || String(values.get('title') ?? '').trim()
+    if (!title) return
+    const scope = String(values.get('scope') ?? '').trim()
+    const rationale = String(values.get('rationale') ?? '').trim()
+    const outcome = String(values.get('outcome') ?? '')
+    const status = submit.submitter?.value || panel.saved?.status || 'Open'
+    if (!scope || !rationale || (status === 'Done' && !outcome)) {
+      panel.problem = 'Enter the search scope and rationale, and choose an outcome before closing.'
+      this.requestUpdate()
+      return
+    }
+    const isActive = () => this.isConnected && this.active && this.appState === panel.app &&
+      this.selected === panel.selected && this.actionPanel === panel
+    panel.busy = true
+    panel.problem = undefined
+    this.requestUpdate()
+    try {
+      const person = panel.selected?.person ?? panel.selected?.child
+      const subject = person ? {handle: person.handle, name: personName(person)} : undefined
+      const saved = await saveResearchAction(panel.app, {...panel.target, title, person: subject}, {scope, rationale, outcome, status}, panel.saved, isActive)
+      if (isActive()) {
+        panel.saved = saved
+        panel.target.title = saved.source.title
+        const taskList = this.personTasksPanel
+        if (taskList?.entries && panel.parts[0] === 'person-task') {
+          const index = taskList.entries.findIndex(entry => JSON.stringify(entry.parts) === panel.key)
+          const entry = {parts: panel.parts, title: saved.source.title, status: saved.status, source: saved.source}
+          if (index < 0) taskList.entries.push(entry)
+          else taskList.entries[index] = entry
+          taskList.draft = undefined
+        }
+        const confirmed = saved?.status === status && saved.scope === scope &&
+          saved.rationale === rationale && saved.outcome === outcome
+        panel.notice = confirmed
+          ? 'Research action saved.' : 'An existing action was found. Reopen it to see its saved details.'
+        if (confirmed && closeOnSave) this.actionPanel = undefined
+      }
+    } catch (error) {
+      panel.problem = error.message
+    } finally {
+      panel.busy = false
+      this.requestUpdate()
+    }
+  }
+
+  renderResearchAction(parts, title) {
+    const app = this.appState
+    if (!app?.permissions?.canViewPrivate) return nothing
+    const panel = this.actionPanel
+    if (panel?.key !== JSON.stringify(parts) || panel.app !== app || panel.selected !== this.selected) {
+      return html`<div><button type="button" class="detail-action icon-action"
+        @click=${() => this.openResearchAction(parts, title)}>
+        <grampsjs-icon .path=${mdiFormatListChecks} color="currentColor" aria-hidden="true"></grampsjs-icon>
+        ${parts[0] === 'person-task' && title ? 'Open task' : 'Add research task'}
+      </button></div>`
+    }
+    const personTask = parts[0] === 'person-task'
+    const saved = panel.saved
+    const canWrite = saved ? app.permissions.canEdit && app.apiPut : app.permissions.canAdd && app.apiPost
+    const close = html`<button type="button" class="detail-action" ?disabled=${panel.busy}
+      @click=${() => {
+        if (this.personTasksPanel?.draft === parts) this.personTasksPanel.draft = undefined
+        this.actionPanel = undefined
+        this.requestUpdate()
+      }}>Close</button>`
+    return html`
+      <div class="research-editor">
+        ${panel.problem ? html`<div role="alert">${panel.problem}</div>` : nothing}
+        ${panel.notice ? html`<div role="status">${panel.notice}</div>` : nothing}
+        ${panel.target && canWrite ? html`
+          <form class=${personTask ? 'research-form person-task-form' : 'research-form'}
+            @keydown=${saveFormOnShortcut} @submit=${submit => this.submitResearchAction(submit, panel)}>
+            ${saved && !personTask ? html`<div>${saved.status} · ${this.link('task', saved.source, 'Open task in Gramps')}</div>` : nothing}
+            ${!title ? html`<label>Task title <input name="title" required maxlength="200"></label>` : nothing}
+            <label class="task-text-field">Search scope <textarea name="scope" required maxlength="4000" .value=${saved?.scope ?? ''}></textarea></label>
+            <label class="task-text-field">Rationale <textarea name="rationale" required maxlength="4000" .value=${saved?.rationale ?? ''}></textarea></label>
+            <label>Outcome
+              <select name="outcome">
+                ${['', 'Searched without finding a record', 'Series unavailable', 'Deferred', 'Record found'].map(outcome =>
+                  html`<option value=${outcome} ?selected=${outcome === (saved?.outcome ?? '')}>${outcome || 'Pending'}</option>`)}
+              </select>
+            </label>
+            <div class="research-form-actions">
+              <button type="submit" class="detail-action" ?disabled=${panel.busy}>${personTask ? (saved ? 'Save changes' : 'Save task') : 'Save action'}</button>
+              ${close}
+              ${saved ? html`<button type="submit" class="detail-action secondary-submit"
+                value=${saved.status === 'Done' ? 'Open' : 'Done'} ?disabled=${panel.busy}>
+                ${saved.status === 'Done' ? (personTask ? 'Reopen task' : 'Reopen action') : (personTask ? 'Mark done' : 'Close action')}
+              </button>` : nothing}
+            </div>
+          </form>` : saved ? html`
+            ${personTask ? nothing : html`<div>${saved.status} · ${this.link('task', saved.source, 'Open task in Gramps')}</div>`}
+            <div>${saved.scope}</div><div>${saved.rationale}</div><div>${saved.outcome}</div>
+          ` : !panel.problem ? html`<div role="status">${panel.target ? 'No action recorded' : 'Loading action…'}</div>` : nothing}
+        ${panel.target && canWrite ? nothing : close}
+      </div>
+    `
+  }
+
+  async openClaimReview(event, family, alternatives, citation) {
+    this.actionPanel = undefined
+    const selected = this.selected
+    const app = this.appState
+    const panel = {event, family, citation, selected, app}
+    this.claimPanel = panel
+    this.requestUpdate()
+    try {
+      panel.target = await claimReviewTarget(event, family, alternatives, app.apiGet, citation)
+      panel.saved = await loadAttachedClaimReview(app.apiGet, panel.target)
+    } catch (error) {
+      panel.problem = error.message
+      panel.target = undefined
+    }
+    this.requestUpdate()
+  }
+
+  async submitClaimReview(submit, panel) {
+    submit.preventDefault()
+    const closeOnSave = shortcutSaves.has(submit.currentTarget)
+    const fields = new FormData(submit.currentTarget)
+    const conclusion = String(fields.get('conclusion') ?? '').trim()
+    const outcome = String(fields.get('outcome') ?? '')
+    if (!outcome || panel.busy) return
+    const isActive = () => this.isConnected && this.active && this.selected === panel.selected &&
+      this.appState === panel.app && this.claimPanel === panel
+    panel.busy = true
+    panel.problem = undefined
+    this.requestUpdate()
+    try {
+      await saveClaimReview(panel.app, panel.target, {conclusion, outcome}, panel.saved, isActive)
+      if (!isActive()) return
+      panel.saved = await loadClaimReview(panel.app.apiGet, panel.target)
+      if (!isActive()) return
+      const record = panel.family ?? panel.event
+      this.reviewStatuses ??= new Map()
+      const key = panel.citation ? citationReviewKey(panel.event, panel.family, panel.citation) : record
+      this.reviewStatuses.set(key, this.reviewStatus(panel.saved, panel.target))
+      if (closeOnSave) this.claimPanel = undefined
+    } catch (error) {
+      panel.problem = error.message
+    } finally {
+      panel.busy = false
+      this.requestUpdate()
+    }
+  }
+
+  renderClaimReview(event, family, alternatives = [], citation) {
+    const app = this.appState
+    if (!app?.permissions?.canViewPrivate) return nothing
+    const record = family ?? event
+    const key = citation ? citationReviewKey(event, family, citation) : record
+    const canSave = this.canMarkDone && app.apiPost
+    if (!canSave && !this.reviewStatuses?.has(key)) return nothing
+    const panel = this.claimPanel
+    if (panel?.event !== event || panel.family !== family || panel.citation !== citation || panel.selected !== this.selected || panel.app !== app) {
+      if (citation) {
+        if (this.reviewStatuses?.has(key)) return nothing
+        return html`<button type="button" class="record-link" aria-label="Review citation" title="Review citation"
+          @click=${() => this.openClaimReview(event, family, alternatives, citation)}>
+          <grampsjs-icon .path=${mdiFileDocumentEditOutline} color="currentColor" aria-hidden="true"></grampsjs-icon>
+        </button>`
+      }
+      return html`<button type="button" class="detail-action icon-action"
+        @click=${() => this.openClaimReview(event, family, alternatives, citation)}>
+        <grampsjs-icon .path=${mdiFileDocumentEditOutline} color="currentColor" aria-hidden="true"></grampsjs-icon>
+        ${this.reviewStatuses?.has(key) ? 'Open review' : 'Review claim'}
+      </button>`
+    }
+    const saved = panel.saved?.review
+    const stale = saved && JSON.stringify(saved.basis) !== JSON.stringify(panel.target?.basis)
+    const changes = stale ? describeReviewChanges(saved.snapshot, panel.target) : []
+    const editing = canSave && panel.target && !panel.saved?.remapped
+    const close = html`<button type="button" class="detail-action" ?disabled=${panel.busy}
+      @click=${() => { this.claimPanel = undefined; this.requestUpdate() }}>Close</button>`
+    return html`<div class="research-editor claim-review-editor">
+      ${panel.problem ? html`<div role="alert">${panel.problem}</div>` : nothing}
+      ${stale ? html`<div class="review-evidence-warning">
+        <strong>Evidence changed</strong>
+        ${changes.length ? html`<ul class="evidence-list">${changes.map(change => html`<li>${change}</li>`)}</ul>`
+          : html`<div>This older review doesn’t show what changed.</div>`}
+        ${editing ? html`<div>Check the current evidence before saving again.</div>` : nothing}
+      </div>` : nothing}
+      ${saved ? html`<div class="saved-review-summary">
+        <div><strong>${(citation && citationOutcomes[saved.outcome]) || reviewOutcomes[saved.outcome]?.label || 'Reviewed'}</strong>${saved.conclusion ? `: ${saved.conclusion}` : ''}</div>
+        <div class="review-metadata">
+        ${saved.createdAt ? html`<div>Created ${new Date(saved.createdAt).toLocaleString()}${saved.createdBy?.name ? ` by ${saved.createdBy.name}` : ''}</div>` : nothing}
+        ${saved.updatedAt || saved.assessedAt ? html`<div>Last updated ${new Date(saved.updatedAt ?? saved.assessedAt).toLocaleString()}${saved.updatedBy?.name ? ` by ${saved.updatedBy.name}` : ''}</div>` : nothing}
+        </div>
+      </div>` : nothing}
+      ${panel.saved?.remapped ? html`<div>This imported review is read-only. Open the claim in Gramps to inspect its Note.</div>` : nothing}
+      ${editing ? html`
+        <form class="research-form" @keydown=${saveFormOnShortcut} @submit=${submit => this.submitClaimReview(submit, panel)}>
+          <label>Assessment
+            <select name="outcome" required>
+              <option value="" disabled ?selected=${!reviewOutcomes[saved?.outcome]}>Choose an assessment</option>
+              ${Object.entries(reviewOutcomes).map(([value, {label}]) => html`
+                <option value=${value} ?selected=${saved?.outcome === value}>${citation ? citationOutcomes[value] : label}</option>
+              `)}
+            </select>
+          </label>
+          <label>Reasoning (optional) <textarea name="conclusion" maxlength="4000">${saved?.conclusion ?? ''}</textarea></label>
+          <div class="research-form-actions">
+            <button type="submit" class="detail-action" ?disabled=${panel.busy}>Save review</button>
+            ${close}
+          </div>
+        </form>` : !saved && !panel.problem ? html`<div role="status">${panel.target ? 'No review recorded' : 'Loading review…'}</div>` : nothing}
+      ${editing ? nothing : close}
+    </div>`
+  }
+
   renderItem({label, event, state, family, spouseHandle, review, proxy, reason, alternatives}) {
     const status = itemStates[state]
+    const reviewIcon = this.renderReviewStatus(event, family, alternatives)
+    const actionRecord = family ?? this.selected?.person
     const spouse = this.spouses?.get(spouseHandle)
+    const claimReview = event ? this.renderClaimReview(event, family, alternatives) : nothing
+    const researchAction = actionRecord && ['missing', 'recorded'].includes(state) ? this.renderResearchAction(
+      ['vital', family ? 'family' : 'person', actionRecord.handle, label, state === 'missing' ? 'record' : 'citation'],
+      `${state === 'missing' ? 'Find record' : 'Find citation'} for ${label.toLowerCase()} · ${actionRecord.gramps_id}`,
+    ) : nothing
     return html`
       <li class="checklist-item">
         <div class="event-label">
-          <strong>${label}</strong>
-          ${this.link('family', family, 'Open family in Gramps')}
+          <span class="event-label-heading">
+            <strong>${label}</strong>
+            ${reviewIcon}
+            ${this.link('family', family, 'Open family in Gramps')}
+          </span>
           ${spouse ? html`<div class="event-subheading">${personName(spouse)}</div>` : nothing}
         </div>
         <div class="event-evidence">
@@ -771,26 +1251,37 @@ class ResearchProgress extends LitElement {
           ${review ? html`<div>Differing entries need review</div>` : nothing}
           ${alternatives?.length ? html`
             <ul class="evidence-list" aria-label="Alternate events">${alternatives.map(alternate => html`
-              <li>${this.renderEvent(alternate, 'Open alternate event in Gramps')}</li>
+              <li>${this.renderEvent(alternate, 'Open alternate event in Gramps')}
+                ${family ? nothing : this.renderClaimReview(alternate, undefined, [event, ...alternatives.filter(entry => entry !== alternate)])}</li>
             `)}</ul>
           ` : nothing}
           ${event?.citation_list?.length ? html`
             <ul class="evidence-list" aria-label="Citations">${event.citation_list.map(handle => {
               const citation = this.evidence?.citations.get(handle)
               const source = this.evidence?.sources.get(citation?.source_handle)
-              return html`<li>
+              const marker = citation ? this.renderReviewStatus(event, family, [], handle) : nothing
+              return html`<li class=${marker === nothing ? nothing : 'review-marked-citation'}>
+                ${marker}
                 ${citation ? html`${source?.title || 'Source details unavailable'}${citation.page ? html` · ${citation.page}` : nothing}
-                  ${citation.media_list?.length ? html` · ${citation.media_list.length} media` : nothing}
-                  ${this.link('citation', citation, 'Open citation')}`
+                  ${citation.media_list?.length ? html` · ${citation.media_list.length} media` : html`
+                    <span class="citation-media-warning" role="img" aria-label="No media attached" title="No media attached">
+                      <grampsjs-icon .path=${mdiImageOffOutline} color="currentColor" aria-hidden="true"></grampsjs-icon>
+                    </span>
+                  `}
+                  ${this.link('citation', citation, 'Open citation')}
+                  ${this.renderClaimReview(event, family, [], handle)}`
                   : this.evidence || this.evidenceProblem ? 'Citation details unavailable' : 'Loading citation…'}
               </li>`
             })}</ul>
           ` : nothing}
+          ${claimReview !== nothing || researchAction !== nothing ? html`
+            <div class="research-tools item-research">${claimReview}${researchAction}</div>
+          ` : nothing}
         </div>
-        <span class="item-status" data-state=${state}>
+        <div class="claim-statuses"><span class="item-status" data-state=${state}>
           <grampsjs-icon .path=${status.icon} color="currentColor" aria-hidden="true"></grampsjs-icon>
           ${status.label}
-        </span>
+        </span></div>
       </li>
     `
   }

@@ -34,7 +34,7 @@ export async function exerciseRecordVariants(page, main) {
         {handle: 'self', father_handle: 'root', mother_handle: 'root', type: 'Married', event_ref_list: [{ref: 'marriage'}]},
       ],
       events: [birth, death, {handle: 'alternate', gramps_id: 'E2', type: 'Christening', date: {text: '1892'}}, {handle: 'marriage', type: 'Marriage', citation_list: ['cite'], profile: {place_name: 'Example'}}],
-      citations: [{handle: 'cite', gramps_id: 'C1', media_list: [{}], source_handle: 'unlisted'}, {handle: 'no-media'}],
+      citations: [{handle: 'cite', gramps_id: 'C1', media_list: [{}], source_handle: 'unlisted'}, {handle: 'no-media', gramps_id: 'C2'}],
     }
     window.recordVariants = {root, birth, death, records}
     const apiGet = async path => {
@@ -61,13 +61,46 @@ export async function exerciseRecordVariants(page, main) {
     'Check the status of this union.', '✓ Done',
   ]) assert.match(await detail.innerText(), new RegExp(message))
   const birthItem = detail.locator('.checklist-item').first()
+  const citations = birthItem.getByRole('button', {name: 'Open citation', exact: true})
+  const citationButton = citations.first()
+  await page.evaluate(() => {
+    if (!customElements.get('grampsjs-object-preview')) {
+      customElements.define('grampsjs-object-preview', class extends HTMLElement {})
+    }
+    window.citationPreviews = []
+    window.addEventListener('object:preview-show', event => window.citationPreviews.push(event.detail))
+    window.navPath = null
+  })
+  for (const [button, type, id] of [
+    [citationButton, 'citation', 'C1'],
+    [citations.nth(1), 'citation', 'C2'],
+    [birthItem.getByRole('button', {name: 'Open event in Gramps', exact: true}), 'event', 'E1'],
+    [detail.getByRole('button', {name: 'Open family in Gramps', exact: true}).first(), 'family', 'F1'],
+    [detail.getByRole('button', {name: 'Open person in Gramps', exact: true}), 'person', 'I1'],
+  ]) {
+    await button.hover()
+    assert.deepEqual(await page.evaluate(() => {
+      const {objectType, grampsId} = window.citationPreviews.at(-1)
+      return [objectType, grampsId]
+    }), [type, id])
+  }
+  const holdResult = await citationButton.evaluate(async button => {
+    const touch = {pointerId: 1, pointerType: 'touch', isPrimary: true}
+    const preview = new Promise(resolve => window.addEventListener('object:preview-show', resolve, {once: true}))
+    button.dispatchEvent(new PointerEvent('pointerdown', touch))
+    const {detail} = await preview
+    button.dispatchEvent(new PointerEvent('pointerup', touch))
+    button.dispatchEvent(new MouseEvent('click', {detail: 1, bubbles: true}))
+    return {pinned: detail.pinned, nav: window.navPath}
+  })
+  assert.deepEqual(holdResult, {pinned: true, nav: null})
   await page.evaluate(() => { window.navPath = null })
   for (const [label, path] of [
     ['Open event in Gramps', 'event/E1'],
     ['Open alternate event in Gramps', 'event/E2'],
     ['Open citation', 'citation/C1'],
   ]) {
-    await birthItem.getByRole('button', {name: label, exact: true}).click()
+    await birthItem.getByRole('button', {name: label, exact: true}).first().click()
     assert.equal(await page.evaluate(() => window.navPath), path)
   }
 
@@ -205,7 +238,9 @@ export async function exerciseChartControls(page, main) {
 
   await page.evaluate(() => {
     document.documentElement.dataset.theme = 'dark'
-    customElements.define('grampsjs-object-preview', class extends HTMLElement {})
+    if (!customElements.get('grampsjs-object-preview')) {
+      customElements.define('grampsjs-object-preview', class extends HTMLElement {})
+    }
     window.previewEvents = []
     window.addEventListener('object:preview-show', ({detail}) => window.previewEvents.push(detail.grampsId))
     window.addEventListener('object:preview-hide', () => window.previewEvents.push('hidden'))
@@ -399,4 +434,153 @@ export async function exerciseSessionChanges(page, main) {
     view.appState = {...view.appState, apiGet: async () => ({data: []})}
   })
   await main.getByRole('alert').getByText('No visible person matches that Gramps ID.').waitFor()
+}
+
+export async function exerciseResearchWorkflow(page, main) {
+  await page.evaluate(async () => {
+    const records = {
+      people: [{handle: 'person', gramps_id: 'I1', event_ref_list: [{ref: 'birth'}, {ref: 'residence'}]}],
+      events: [{handle: 'birth', type: 'Birth', citation_list: ['first', 'second']}, {handle: 'residence', type: 'Residence', date: {text: '1900'}}],
+      citations: [{handle: 'first', page: 'First record'}, {handle: 'second', page: 'Second record'}],
+      notes: [], sources: [], tags: [{name: 'ToDo', handle: 'todo'}],
+    }
+    const apiGet = async path => {
+      if (path === '/api/users/-/') return {data: {name: 'sample-editor', user_id: 'editor-id'}}
+      const url = new URL(path, location.origin)
+      const [, , kind, handle] = url.pathname.split('/')
+      const entries = records[kind] ?? []
+      if (handle) {
+        const data = structuredClone(entries.find(record => record.handle === handle))
+        if (data && url.searchParams.has('backlinks')) {
+          const type = kind === 'families' ? 'Family' : 'Event'
+          const link = 'gramps://' + type + '/handle/' + handle
+          data.backlinks = {note: records.notes.filter(note =>
+            note.text?.tags?.some(tag => tag.value === link)).map(note => note.handle)}
+        }
+        return data ? {data, etag: '"1"'} : {error: true, errorDetail: {status: 404}}
+      }
+      const handles = url.searchParams.get('handles')?.split(',')
+      return {data: structuredClone(handles ? entries.filter(record => handles.includes(record.handle)) : entries)}
+    }
+    const apiPost = async (path, payload) => {
+      if (path === '/api/notes/') records.notes.push({...payload, gramps_id: 'N1'})
+      else {
+        records.sources.push({...payload[0], gramps_id: 'S1'})
+        records.notes.push(payload[1])
+      }
+      return {data: []}
+    }
+    const apiPut = async (path, payload) => {
+      const [, , kind, handle] = path.split('/')
+      records[kind][records[kind].findIndex(record => record.handle === handle)] = structuredClone(payload)
+      return {data: []}
+    }
+    window.view.active = false
+    await window.view.updateComplete
+    history.pushState(null, '', location.pathname + '?root=I1&generations=1&selected=')
+    window.view.appState = {apiGet, apiPost, apiPut, permissions: {canEdit: true, canAdd: true, canViewPrivate: true},
+      dbInfo: {database: {id: 'workflow'}}, settings: {homePerson: 'I1'}}
+    window.view.active = true
+  })
+  const detail = main.getByRole('region', {name: 'Vital record checklist'})
+  const before = await detail.locator('.detail-summary').innerText()
+  await detail.locator('summary').filter({hasText: 'Residence claims'}).click()
+  await detail.locator('.residence-list').getByRole('button', {name: 'Review claim', exact: true}).click()
+  for (const [value, label, reasoning] of [
+    ['verified', 'Verified', 'The census identifies the household.'],
+    ['contradicted', 'Contradicted', 'The record identifies a different household.'],
+  ]) {
+    await detail.getByLabel('Assessment').selectOption(value)
+    await detail.getByLabel('Reasoning').fill(reasoning)
+    await detail.getByRole('button', {name: 'Save review'}).click()
+    const description = `${label}: ${reasoning}`
+    const icon = detail.getByRole('button', {name: `Close review · ${description}`})
+    await icon.waitFor()
+    assert.equal(await icon.getAttribute('title'), description)
+    assert.equal(await icon.getAttribute('data-outcome'), value)
+  }
+  await detail.getByLabel('Assessment').selectOption('uncertain')
+  await detail.getByLabel('Reasoning').fill('The date is approximate.')
+  await detail.getByRole('button', {name: 'Save review'}).click()
+  await detail.getByText(/Uncertain.*The date is approximate/).waitFor()
+  await detail.locator('.residence-list').getByRole('button', {name: 'Close', exact: true}).click()
+  await detail.locator('.residence-list').getByRole('button', {name: 'Open review · Uncertain: The date is approximate.'}).waitFor()
+  await main.getByRole('button', {name: 'Refresh chart'}).click()
+  const residence = detail.locator('.residence-research')
+  await residence.waitFor()
+  if (!await residence.getAttribute('open') && !await residence.locator('.residence-list').isVisible()) {
+    await residence.locator('summary').click()
+  }
+  await residence.getByRole('button', {name: 'Open review · Uncertain: The date is approximate.'}).click()
+  await residence.getByText(/Created .* by sample-editor/).waitFor()
+  await residence.getByText(/Last updated .* by sample-editor/).waitFor()
+  await residence.getByRole('button', {name: 'Close review · Uncertain: The date is approximate.'}).click()
+  await residence.getByRole('button', {name: 'Open review · Uncertain: The date is approximate.'}).waitFor()
+  assert.equal(await detail.locator('.detail-summary').innerText(), before)
+
+  const birth = detail.locator('.checklist-item').first()
+  const addTask = birth.getByRole('button', {name: 'Add research task', exact: true})
+  await addTask.waitFor()
+  await birth.getByRole('button', {name: 'Review claim', exact: true}).click()
+  assert.equal(await addTask.isVisible(), false)
+  await birth.getByRole('button', {name: 'Close', exact: true}).click()
+  await addTask.click()
+  assert.equal(await birth.getByRole('button', {name: 'Review claim', exact: true}).isVisible(), false)
+  await birth.getByLabel('Search scope').fill('County registers, 1890–1900')
+  await birth.getByLabel('Rationale').fill('Search both places of residence')
+  await birth.getByLabel('Rationale').press('Meta+Enter')
+  await birth.getByLabel('Rationale').waitFor({state: 'hidden'})
+  await addTask.click()
+  await birth.getByRole('button', {name: 'Close action', exact: true}).waitFor()
+  await birth.getByLabel('Outcome').selectOption('Searched without finding a record')
+  await birth.getByRole('button', {name: 'Close action', exact: true}).click()
+  await birth.getByRole('button', {name: 'Reopen action'}).waitFor()
+  await birth.getByRole('button', {name: 'Close', exact: true}).click()
+  await birth.getByRole('button', {name: 'Add research task', exact: true}).click()
+  assert.equal(await birth.getByLabel('Outcome').inputValue(), 'Searched without finding a record')
+  await birth.getByRole('button', {name: 'Reopen action'}).click()
+  await birth.getByRole('button', {name: 'Close action', exact: true}).waitFor()
+  assert.equal(await detail.locator('.detail-summary').innerText(), before)
+  assert.match(await birth.innerText(), /Needs citation/)
+
+  const citationRows = birth.getByRole('list', {name: 'Citations'}).getByRole('listitem')
+  for (const [index, outcome, label] of [[0, 'verified', 'Supports'], [1, 'contradicted', 'Contradicts']]) {
+    const row = citationRows.nth(index)
+    await row.getByRole('button', {name: 'Review citation', exact: true}).click()
+    await row.getByLabel('Assessment').selectOption(outcome)
+    const reasoning = index === 0 ? 'Evidence from record 1.' : ''
+    if (reasoning) await row.getByLabel('Reasoning').fill(reasoning)
+    await row.getByLabel('Reasoning').press('Control+Enter')
+    await row.getByRole('button', {name: `Open review · ${[label, reasoning].filter(Boolean).join(': ')}`, exact: true}).waitFor()
+  }
+  await main.getByRole('button', {name: 'Refresh chart'}).click()
+  await citationRows.nth(0).getByRole('button', {name: /^Open review · Supports:/}).click()
+  await citationRows.nth(0).getByText(/Created .* by sample-editor/).waitFor()
+  await citationRows.nth(0).getByRole('button', {name: 'Close', exact: true}).click()
+  await citationRows.nth(1).getByRole('button', {name: 'Open review · Contradicts', exact: true}).waitFor()
+
+  const toggle = detail.getByRole('button', {name: 'Research tasks'})
+  await toggle.click()
+  const tasks = detail.getByRole('region', {name: 'Research tasks'})
+  for (const year of [1940, 1950]) {
+    await tasks.getByRole('button', {name: 'Add research task'}).click()
+    await tasks.getByLabel('Task title').fill(`Find the ${year} census entry`)
+    await tasks.getByLabel('Search scope').fill(`Example County, ${year}`)
+    await tasks.getByLabel('Rationale').fill('Verify residence')
+    await tasks.getByRole('button', {name: 'Save task', exact: true}).click()
+    await tasks.getByText(`Find the ${year} census entry`, {exact: true}).waitFor()
+    const task = tasks.getByRole('listitem').filter({hasText: `Find the ${year} census entry`})
+    assert.equal(await task.getByText('Open', {exact: true}).count(), 1)
+    await task.getByRole('button', {name: 'Save changes', exact: true}).waitFor()
+    const header = await task.locator('.person-task-heading').boundingBox()
+    const editor = await task.locator('.research-editor').boundingBox()
+    assert.ok(editor.y >= header.y + header.height)
+    assert.ok(Math.abs(editor.x - header.x) < 1)
+    await tasks.getByRole('button', {name: 'Close', exact: true}).click()
+  }
+  await toggle.click()
+  await tasks.waitFor({state: 'hidden'})
+  await toggle.click()
+  await tasks.getByText('Find the 1940 census entry', {exact: true}).waitFor()
+  await tasks.getByText('Find the 1950 census entry', {exact: true}).waitFor()
 }

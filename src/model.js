@@ -62,7 +62,7 @@ export function buildPedigree(root, depth, people, families) {
 const score = {missing: 0, recorded: 1, cited: 2}
 const bands = ['Vitals missing', 'Needs citation', 'Vitals cited']
 
-export function vitalChecklist(person, families, events, {citations = new Map()} = {}) {
+export function vitalChecklist(person, families, events, {citations = new Map(), probablyLiving = false} = {}) {
   function check(label, refs, eventType, {preferred, proxies = [], family, unknownReason} = {}) {
     const unique = [...new Set(refs.map(ref => ref.ref).filter(Boolean))]
     const visible = unique.map(handle => events.get(handle)).filter(Boolean)
@@ -101,6 +101,7 @@ export function vitalChecklist(person, families, events, {citations = new Map()}
       unknownReason: 'No death or burial is visible, and visible records do not establish whether a death record applies.',
     }),
   ]
+  if (probablyLiving && items[1].state === 'review') items.pop()
   const familyRefs = [...new Set(person.family_list ?? [])]
   for (const handle of familyRefs) {
     const family = families.get(handle)
