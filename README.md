@@ -33,11 +33,15 @@ After plugin is installed, other users with access to the tree can turn on **Loa
 
 ## Screenshots
 
-The screenshots use a synthetic family and records.
+The screenshots use [Prince William’s public ancestry](https://www.stirnet.com/genie/support/trees/royals01.php) with simulated records, citations, and research tasks. The light theme is modeled on the Gramps Web host.
 
-![Pedigree overview showing research progress across four generations](docs/screenshots/overview.png)
+![Pedigree overview showing research progress through three ancestral generations](docs/screenshots/overview.png)
 
 ![Selected ancestor with vital record checklist](docs/screenshots/checklist.png)
+
+![Expanded research task list with inline status and priority controls](docs/screenshots/research-tasks.png)
+
+![New event research task with the research details expanded](docs/screenshots/research-task-form.png)
 
 To regenerate them, run `npm ci` followed by `npm run screenshots`. The script uses headless Google Chrome on macOS or `chromium` on other systems. Set `CHROME_PATH` to the browser executable if it is installed elsewhere. It runs a temporary local server and writes the PNG files to `docs/screenshots/`.
 
