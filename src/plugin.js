@@ -10,7 +10,7 @@ import {resolvePersonResearchTasks} from './model.js'
 import {taskControl} from './task-controls.js'
 import {styles} from './styles.js'
 
-const viewTitle = 'Progress Tracking'
+const viewTitle = 'Research Tracker'
 const viewTag = 'research-progress-overview'
 const viewPath = '/plugin/research-progress/overview'
 const defaultDepth = 5

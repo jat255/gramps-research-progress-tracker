@@ -23,7 +23,7 @@ test('registers the host view and its responsive styles', async () => {
   const {view, registration} = await makeView()
   assert.equal(registration.tag, 'research-progress-overview')
   assert.equal(registration.name, 'overview')
-  assert.equal(registration.title, 'Progress Tracking')
+  assert.equal(registration.title, 'Research Tracker')
   assert.match(styles.cssText, /@media/)
   assert.match(styles.cssText, /\.checklist/)
   assert.equal(view.constructor.styles, styles)
@@ -56,7 +56,7 @@ test('renders pedigree and checklist for a synthetic ancestor', async () => {
   view.result = {root, rows: [[rootSlot], [parentSlot, missingSlot]], checklists: new Map([['root', checklist], ['parent', checklist]])}
   view.selected = parentSlot
   let text = textOf(view.render())
-  assert.match(text, /Progress Tracking/)
+  assert.match(text, /Research Tracker/)
   assert.match(text, /Sam Root/)
   assert.match(text, /Look for a birth record/)
   assert.match(text, /Set as root/)

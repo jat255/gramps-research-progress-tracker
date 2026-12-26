@@ -1,6 +1,6 @@
 # GitHub Pages plugin mirror
 
-The public Pages mirror for Progress Tracking uses the root of the `gh-pages`
+The public Pages mirror for Research Progress Tracker for Gramps Web uses the root of the `gh-pages`
 branch of `jat255/gramps-research-progress-tracker`. The mirror advertises
 available versions in [index.json](https://jat255.github.io/gramps-research-progress-tracker/index.json).
 
@@ -9,7 +9,7 @@ Add the mirror to the Gramps Web frontend configuration:
 ```js
 pluginMirrors: [
   {
-    name: 'Progress Tracking',
+    name: 'Research Progress Tracker for Gramps Web',
     url: 'https://jat255.github.io/gramps-research-progress-tracker',
   },
 ],

@@ -1,6 +1,6 @@
 {
   "key": "research-progress",
-  "name": "Progress Tracking",
+  "name": "Research Progress Tracker for Gramps Web",
   "description": "Find gaps in the vital records and evidence for your ancestors.",
   "version": "0.1.2",
   "pluginApi": "1.0"
