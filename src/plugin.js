@@ -22,7 +22,7 @@ const gapNames = {missing: 'Parent not recorded', unavailable: 'Details unavaila
 const itemStates = {
   missing: {label: 'Missing', icon: mdiCloseCircleOutline},
   recorded: {label: 'Needs citation', icon: mdiTextBoxOutline},
-  cited: {label: 'Cited', icon: mdiCheckCircleOutline},
+  cited: {label: 'Citation with media', icon: mdiCheckCircleOutline},
   unavailable: {label: 'Details unavailable', icon: mdiHelpCircleOutline},
   review: {label: 'Needs review', icon: mdiAlertCircleOutline},
   excluded: {label: 'Does not apply', icon: mdiMinusCircleOutline},
@@ -115,10 +115,13 @@ function readView(url) {
   }
 }
 
-function nextStep(checklist, spouses) {
-  const item = checklist.items.find(entry => entry.state === 'missing')
+function nextStepItem(checklist) {
+  return checklist.items.find(entry => entry.state === 'missing')
     ?? checklist.items.find(entry => entry.state === 'recorded')
     ?? checklist.items.find(entry => entry.review || entry.missingPlace || entry.proxy || ['review', 'unavailable'].includes(entry.state))
+}
+
+function nextStep(item, spouses) {
   if (!item) return ''
   const fact = item.label.toLowerCase()
   const spouse = spouses?.get(item.spouseHandle)
@@ -240,7 +243,7 @@ class ResearchProgress extends LitElement {
       if (dialog && !dialog.open) dialog.showModal()
     }
     if (this.actionPanel) {
-      const taskDialog = this.renderRoot.querySelector('.task-dialog')
+      const taskDialog = this.renderRoot.querySelector('.research-task-dialog')
       if (taskDialog && !taskDialog.open) taskDialog.showModal()
       if (taskDialog && this.actionPanel.focusHeading) {
         this.actionPanel.focusHeading = false
@@ -334,7 +337,12 @@ class ResearchProgress extends LitElement {
     const selected = view.selectedKey == null ? undefined
       : rows[view.selectedKey.length]?.find(slot => slot.key === view.selectedKey)
     if (selected !== this.selected) {
-      if (selected) void this.select(selected, {writeHistory: false})
+      if (selected) {
+        void this.select(selected, {writeHistory: false})
+        if (selected.person) void this.updateComplete?.then(() => {
+          if (this.selected === selected) this.viewChecklist()
+        })
+      }
       else {
         this.selected = undefined
       this.claimPanel = undefined
@@ -389,7 +397,7 @@ class ResearchProgress extends LitElement {
     void this.restoreView()
   }
 
-  selectOverview(slot) {
+  async selectOverview(slot) {
     const {rows} = this.result
     const branchDepth = Math.min(2, rows.length - 1)
     const prefix = slot.key.slice(0, branchDepth)
@@ -403,6 +411,15 @@ class ResearchProgress extends LitElement {
       else if (slot.person && prefix.length < branchDepth) this.branchKey = prefix
     }
     void this.select(slot)
+    await this.updateComplete
+    if (this.selected !== slot) return
+    const pane = this.renderRoot?.querySelector('.branch-scroll')
+    const tile = pane?.querySelector('.cell[aria-pressed="true"]')
+    if (!tile) return
+    const {left, right} = tile.getBoundingClientRect()
+    const viewport = pane.getBoundingClientRect()
+    if (left < viewport.left) pane.scrollLeft += left - viewport.left
+    else if (right > viewport.right) pane.scrollLeft += Math.min(left - viewport.left, right - viewport.right)
   }
 
   async select(slot, {writeHistory = true} = {}) {
@@ -544,12 +561,9 @@ class ResearchProgress extends LitElement {
     if (!this.active) return nothing
     return html`
       <main>
-        <h1>${viewTitle}</h1>
-        <div class="chart-toolbar">
-          <form @submit=${event => {
-            event.preventDefault()
-            void this.restoreView({reload: true})
-          }}>
+        <header class="chart-header">
+          <h1>${viewTitle}</h1>
+          <div class="chart-controls">
             <div class="root-picker">
               <span id="root-person-label">Root person</span>
               <button type="button" class="root-control" aria-labelledby="root-person-label root-person-value"
@@ -568,10 +582,15 @@ class ResearchProgress extends LitElement {
             }}>
               ${depths.map(depth => html`<option .value=${String(depth)} ?selected=${this.depth === depth}>${depth}</option>`)}
             </select></label>
-            <button type="submit" ?disabled=${this.loading || !this.rootId}>${this.result ? 'Refresh chart' : 'Load chart'}</button>
-          </form>
-          ${this.result ? this.renderLegend(this.depth > detailedDepth) : nothing}
-        </div>
+          </div>
+        </header>
+        ${this.result ? html`<dialog class="task-dialog legend-dialog" aria-labelledby="legend-heading">
+          <header class="task-dialog-header">
+            <h2 id="legend-heading">Chart legend</h2>
+            <button type="button" aria-label="Close legend" @click=${event => event.currentTarget.closest('dialog').close()}>×</button>
+          </header>
+          ${this.renderLegend(this.depth > detailedDepth)}
+        </dialog>` : nothing}
         ${this.loading ? html`<p role="status">Loading ancestors…</p>` : nothing}
         ${this.problem ? html`<p role="alert">${this.problem}</p>` : nothing}
         ${this.result ? this.renderChart() : nothing}
@@ -580,23 +599,20 @@ class ResearchProgress extends LitElement {
     `
   }
 
+  renderLegendControl() {
+    return html`<div class="pedigree-card-actions">
+      <h2>Pedigree overview</h2>
+      <button type="button" class="record-link legend-control" aria-haspopup="dialog" aria-label="Legend" title="Chart legend"
+              @click=${() => this.renderRoot.querySelector('.legend-dialog')?.showModal()}>
+              <grampsjs-icon .path=${mdiHelpCircleOutline} color="currentColor" aria-hidden="true"></grampsjs-icon>
+            </button>
+    </div>`
+  }
+
   renderChart() {
-    const {rows, checklists} = this.result
+    const {rows} = this.result
     const depth = rows.length - 1
-    const positions = rows.slice(1).flat().filter(slot => slot.person)
-    const people = new Map(positions.map(slot => [slot.person.handle, slot.person]))
-    const documented = [...people.keys()].filter(handle => {
-      const checklist = checklists.get(handle)
-      return checklist.band === 'Vitals cited' && !checklist.needsReview
-    }).length
-    const done = [...people.values()].filter(isResearchDone).length
-    const counts = html`
-      <div class="counts">
-        <span><strong>${positions.length.toLocaleString()} / ${(2 ** (depth + 1) - 2).toLocaleString()}</strong> ancestor positions identified</span>
-        <span><strong>${documented.toLocaleString()} / ${people.size.toLocaleString()}</strong> ancestors with cited vitals and no review flags</span>
-        ${done ? html`<span><strong>${done.toLocaleString()}</strong> marked done</span>` : nothing}
-      </div>`
-    if (depth > detailedDepth) return html`${counts}${this.renderDeepOverview(rows)}`
+    if (depth > detailedDepth) return this.renderDeepOverview(rows)
 
     const branchDepth = Math.min(depth, 2)
     const dense = depth > 5
@@ -608,8 +624,8 @@ class ResearchProgress extends LitElement {
     )
 
     return html`
-      ${counts}
       <section class="pedigree-panel" aria-label="Pedigree overview">
+        ${this.renderLegendControl()}
         <div class="chart-scroll" role="region" aria-label="Ancestor chart" tabindex="0"
           @scroll=${() => this.hidePersonPreview()}>
           <div class="chart" ?data-dense=${dense} style=${`min-width: ${minChartWidth}px`}>
@@ -677,6 +693,7 @@ class ResearchProgress extends LitElement {
     let activeRange
     return html`
       <section class="pedigree-panel" aria-label="Pedigree overview">
+        ${this.renderLegendControl()}
         <div class="deep-lines" aria-label="Filter pedigree by line">
           <button type="button" class="branch-button" aria-pressed=${this.branchKey === 'all'}
             @click=${() => this.chooseLine('all')}>Whole tree</button>
@@ -853,6 +870,10 @@ class ResearchProgress extends LitElement {
     </button>`
   }
 
+  viewChecklist() {
+    this.renderRoot?.querySelector('#selected-checklist')?.focus?.()
+  }
+
   renderSelection() {
     const {person, child, family, key, state, reason} = this.selected
     if (!person) return html`
@@ -863,12 +884,14 @@ class ResearchProgress extends LitElement {
         ${this.link('family', family, 'Open family in Gramps')}
       </section>`
     const checklist = this.result.checklists.get(person.handle)
-    const step = nextStep(checklist, this.spouses)
+    const recommended = nextStepItem(checklist)
+    const step = nextStep(recommended, this.spouses)
+    const fact = recommended?.label.toLowerCase()
     const residences = this.residenceEvents(person)
     return html`
       <section class="detail" aria-label="Vital record checklist">
         <div class="detail-heading">
-          <h2>${personName(person)}</h2>
+          <h2 id="selected-checklist" tabindex="-1">${personName(person)}</h2>
           ${this.link('person', person, 'Open person in Gramps')}
           <div class="detail-actions">
             ${key && person.gramps_id && person.gramps_id !== this.rootId
@@ -877,9 +900,9 @@ class ResearchProgress extends LitElement {
             ${this.canMarkDone ? html`
               <button type="button" class="detail-action completion-button" aria-pressed=${isResearchDone(person)}
                 ?disabled=${this.completionWrite} @click=${() => this.toggleDone(person)}>
-                ${isResearchDone(person) ? '✓ Done · Reopen' : 'Mark as done'}
+                ${isResearchDone(person) ? '✓ Person research done · Reopen' : 'Mark person research done'}
               </button>
-            ` : isResearchDone(person) ? html`<span class="done-label">✓ Done</span>` : nothing}
+            ` : isResearchDone(person) ? html`<span class="done-label">✓ Person research done</span>` : nothing}
           </div>
         </div>
         ${this.completionProblem?.handle === person.handle
@@ -888,18 +911,37 @@ class ResearchProgress extends LitElement {
           ${checklist.cited} of ${checklist.applicable} assessed vital events cited
           ${checklist.excluded ? html`<span> · ${checklist.excluded} excluded</span>` : nothing}
         </p>
-        ${step ? html`<p><strong>Next step</strong> ${step}</p>` : nothing}
+        ${step ? html`<div class="next-step"><strong class="next-step-label">Next step</strong><p>${step}</p>
+        <div class="next-step-actions">
+        ${this.link('event', recommended.event, `Open ${fact} event in Gramps`)}
+        ${this.appState?.permissions?.canViewPrivate && this.appState.permissions.canAdd && this.appState.apiPost
+          ? html`<button type="button" class="record-link" aria-label="Create research task" title="Create research task"
+            @click=${() => this.newTask(person, recommended.event,
+            recommended.state === 'recorded' ? `Find a ${fact} citation with media` : step.replace(/\.$/, ''))}>
+            ${addTaskIcon}
+          </button>` : nothing}
+        </div></div>` : nothing}
         ${this.evidenceProblem ? html`<p role="alert">Citation details could not load.</p>` : nothing}
         <ul class="checklist">${checklist.items.map(item => this.renderItem(item))}</ul>
         <div class="optional-research">
           ${residences.length ? html`
             <details class="residence-research">
-              <summary class="research-disclosure"><grampsjs-icon class="residence-disclosure-icon" .path=${mdiChevronRight} color="currentColor" aria-hidden="true"></grampsjs-icon>Residence claims <span class="event-subheading">(${residences.length})</span></summary>
-              <ul class="residence-list">${residences.map(event => html`
+              <summary class="research-disclosure">
+                <grampsjs-icon class="residence-disclosure-icon" .path=${mdiChevronRight} color="currentColor" aria-hidden="true"></grampsjs-icon>
+                Residence claims <span class="task-count">${residences.length}</span>
+              </summary>
+              <ul class="residence-list" role="list">${repeat(residences, event => event.handle, event => html`
                 <li>
-                  <span class="residence-claim">${this.renderReviewStatus(event)}
-                    <span class="residence-claim-text">${this.renderEvent(event, 'Open residence in Gramps')}
-                    ${this.renderClaimReview(event, undefined, [], undefined, true)}</span></span>
+                  <div class="residence-claim">
+                    <span class="residence-date">${event.profile?.date || event.date?.text || 'Date not recorded'}</span>
+                    <span class="residence-place">${event.profile?.place_name || (event.place ? 'Place details unavailable' : 'Place not recorded')}</span>
+                    <span class="residence-actions">
+                      <span class="residence-review">${this.renderReviewStatus(event)}
+                        ${this.renderClaimReview(event, undefined, [], undefined, true)}</span>
+                      <span>${this.link('event', event, 'Open residence in Gramps')}</span>
+                      <span>${this.renderAddEventTask(event)}</span>
+                    </span>
+                  </div>
                   ${this.renderEventTasks(event)}
                 </li>
               `)}</ul>
@@ -940,7 +982,7 @@ class ResearchProgress extends LitElement {
       panel.citation === citation && panel.selected === this.selected && panel.app === this.appState)
     return html`<button type="button" class="claim-status" data-outcome=${outcome}
       aria-label=${`${expanded ? 'Close' : 'Open'} review · ${description}`} aria-expanded=${expanded}
-      title=${outcome === 'stale' ? 'Evidence changed since this review was saved. Open the review to check it.' : description}
+      title=${outcome === 'stale' ? 'Evidence changed since this review was saved. Open the review to check it.' : `Review: ${description}`}
       ?disabled=${expanded && panel.busy}
       @click=${() => {
         if (expanded) {
@@ -954,16 +996,25 @@ class ResearchProgress extends LitElement {
     </button>`
   }
 
-  renderEvent(event, linkLabel, showAdd = true) {
-    const date = event.profile?.date || event.date?.text
-    const place = event.profile?.place_name
-    return html`
-      ${date || 'Date not recorded'} · ${place || (event.place
-        ? 'Place details unavailable'
-        : html`<strong>Place not recorded</strong>`)}
+  renderItemStatus(state, label = itemStates[state].label) {
+    return html`<span class="item-status" data-state=${state}>
+      <grampsjs-icon .path=${itemStates[state].icon} color="currentColor" aria-hidden="true"></grampsjs-icon>
+      ${label}
+    </span>`
+  }
+
+  renderEvent(event, linkLabel, showAdd = true, review = false) {
+    const date = event.profile?.date || event.date?.text || 'Date not recorded'
+    const place = event.profile?.place_name || (event.place ? 'Place details unavailable' : '')
+    const details = review
+      ? this.renderItemStatus('review', `${date} · ${place || 'Place not recorded'}`)
+      : place ? html`<span>${date} · ${place}</span>`
+        : html`<span>${date} ·</span>${this.renderItemStatus('review', 'Place not recorded')}`
+    return html`<div class="event-facts">
+      ${details}
       ${this.link('event', event, linkLabel)}
       ${showAdd ? this.renderAddEventTask(event) : nothing}
-    `
+    </div>`
   }
 
   visibleTaskEvents(person) {
@@ -989,10 +1040,10 @@ class ResearchProgress extends LitElement {
     if (this.personTasksPanel === panel) this.requestUpdate()
   }
 
-  newTask(person, event) {
+  newTask(person, event, draftTitle = '') {
     const id = crypto.randomUUID()
     const parts = event ? ['event-task', person.handle, event.handle, id] : ['person-task', person.handle, id]
-    this.openResearchAction(parts, '')
+    void this.openResearchAction(parts, '', undefined, draftTitle)
   }
 
   taskEntries() {
@@ -1079,7 +1130,7 @@ class ResearchProgress extends LitElement {
             panel.expanded = !panel.expanded
             this.requestUpdate()
           }}>
-          Research tasks <span class="task-count">${active.length} active</span><span class="task-disclosure-icon" aria-hidden="true"></span>
+          All tasks for this person <span class="task-count">${active.length} active ${active.length === 1 ? 'task' : 'tasks'}</span><span class="task-disclosure-icon" aria-hidden="true"></span>
         </button>
         ${this.appState.permissions.canAdd && this.appState.apiPost ? html`
           <button type="button" class="detail-action icon-action" @click=${() => this.newTask(person)}>
@@ -1098,6 +1149,16 @@ class ResearchProgress extends LitElement {
       </section>` : nothing}`
   }
 
+  taskAttachmentGroups(person) {
+    const groups = new Map()
+    for (const event of this.visibleTaskEvents(person)) {
+      if (/^(attribute|change|gramps id|reference number)$/i.test(event.type)) continue
+      if (!groups.has(event.type)) groups.set(event.type, [])
+      groups.get(event.type).push(event)
+    }
+    return [...groups].sort(([left], [right]) => left.localeCompare(right))
+  }
+
   taskEventLabel(event) {
     return [event.type, event.profile?.date || event.date?.text, event.profile?.place_name].filter(Boolean).join(' · ')
   }
@@ -1105,10 +1166,10 @@ class ResearchProgress extends LitElement {
   renderEventTasks(event) {
     if (!event || !this.appState?.permissions?.canViewPrivate) return nothing
     const entries = this.taskEntries().filter(entry => entry.event?.handle === event.handle && entry.status !== 'Done')
-    return entries.length ? html`<section class="event-tasks">
-      <strong class="icon-action"><grampsjs-icon .path=${mdiFormatListChecks} aria-hidden="true"></grampsjs-icon> Research tasks:</strong>
+    return entries.length ? html`<details class="event-tasks">
+      <summary class="event-disclosure"><grampsjs-icon class="event-disclosure-chevron" .path=${mdiChevronRight} aria-hidden="true"></grampsjs-icon><grampsjs-icon .path=${mdiFormatListChecks} aria-hidden="true"></grampsjs-icon> Research tasks</summary>
       <ul class="person-task-list">${repeat(entries, entry => entry.source.handle, entry => this.renderTaskRow(entry))}</ul>
-    </section>` : nothing
+    </details>` : nothing
   }
 
   renderAddEventTask(event) {
@@ -1122,9 +1183,9 @@ class ResearchProgress extends LitElement {
     </button>`
   }
 
-  async openResearchAction(parts, title, source) {
+  async openResearchAction(parts, title, source, draftTitle) {
     this.claimPanel = undefined
-    const panel = {app: this.appState, selected: this.selected, key: JSON.stringify(parts), parts, title, source}
+    const panel = {app: this.appState, selected: this.selected, key: JSON.stringify(parts), parts, title, source, draftTitle}
     this.actionPanel = panel
     this.requestUpdate()
     try {
@@ -1178,7 +1239,7 @@ class ResearchProgress extends LitElement {
         }
         Object.assign(panel, {parts, key: JSON.stringify(parts), title, saved, source: saved.source,
           target: {...target, title}, editing: false, draftControls: undefined, focusHeading: true})
-        if (panel.selected.person) void this.openPersonTasks(person, this.personTasksPanel?.expanded)
+        if (panel.selected.person) void this.openPersonTasks(person, this.personTasksPanel?.expanded, true)
       }
     } catch (error) {
       panel.problem = error.message
@@ -1190,7 +1251,7 @@ class ResearchProgress extends LitElement {
 
   dismissTaskDialog() {
     if (this.actionPanel?.busy) return
-    this.renderRoot.querySelector('.task-dialog')?.close()
+    this.renderRoot.querySelector('.research-task-dialog')?.close()
     this.actionPanel = undefined
     this.taskWriteProblem = undefined
     this.requestUpdate()
@@ -1203,7 +1264,7 @@ class ResearchProgress extends LitElement {
     const event = panel.saved && panel.parts[0] === 'event-task' &&
       this.visibleTaskEvents(person).find(entry => entry.handle === panel.parts[2])
     const title = panel.editing ? 'Edit task' : panel.saved?.source.title ?? 'New task'
-    return html`<dialog class="task-dialog" aria-labelledby="task-dialog-title" @cancel=${event => {
+    return html`<dialog class="task-dialog research-task-dialog" aria-labelledby="task-dialog-title" @cancel=${event => {
       event.preventDefault()
       this.dismissTaskDialog()
     }}>
@@ -1265,13 +1326,14 @@ class ResearchProgress extends LitElement {
           ${!title && person ? html`<label>Attach to
             <select name="attachment">
               <option value="">${personName(person)}</option>
-              <optgroup label="Events">${this.visibleTaskEvents(person).map(event => html`
+              ${this.taskAttachmentGroups(person).map(([type, events]) => html`<optgroup label=${type}>${events.map(event => html`
                 <option value=${event.handle} ?selected=${parts[0] === 'event-task' && parts[2] === event.handle}>
                   ${this.taskEventLabel(event)}
-                </option>`)}</optgroup>
+                </option>`)}</optgroup>`)}
             </select>
           </label>` : nothing}
-          <label>Task title <input name="title" required maxlength="200" .value=${saved?.source.title ?? title}></label>
+          <label>Task title <input name="title" required maxlength="200" .value=${saved?.source.title ?? panel.draftTitle ?? title}></label>
+          <details class="task-additional-fields" ?open=${Boolean(saved)}><summary>Research details</summary>
           ${textField('scope', 'Search scope')}
           ${textField('rationale', 'Rationale')}
           ${controls}
@@ -1280,6 +1342,7 @@ class ResearchProgress extends LitElement {
               <option value=${value} ?selected=${value === result}>${value || 'Select a result'}</option>`)}</select>
           </label>
           ${textField('notes', 'Notes (optional)')}
+          </details>
           <div class="research-form-actions">
             <button type="submit" class="detail-action task-primary" aria-keyshortcuts="Meta+Enter Control+Enter" ?disabled=${panel.busy}>${saved ? 'Save changes' : 'Create task'}</button>
             ${close}
@@ -1385,7 +1448,7 @@ class ResearchProgress extends LitElement {
     if (triggerOnly || panel?.event !== event || panel.family !== family || panel.citation !== citation || panel.selected !== this.selected || panel.app !== app) {
       if (this.reviewStatuses?.has(key)) return nothing
       const label = citation ? 'Review citation' : 'Review claim'
-      return html`<button type="button" class="record-link" aria-label=${label} title=${label}
+      return html`<button type="button" class="record-link review-trigger" aria-label=${label} title=${label}
         @click=${() => this.openClaimReview(event, family, alternatives, citation)}>
         <grampsjs-icon .path=${mdiFileDocumentEditOutline} color="currentColor" aria-hidden="true"></grampsjs-icon>
       </button>`
@@ -1433,7 +1496,7 @@ class ResearchProgress extends LitElement {
   }
 
   renderItem({label, event, state, family, spouseHandle, review, proxy, reason, alternatives}) {
-    const status = itemStates[state]
+    const taskCount = event && this.taskEntries().filter(entry => entry.event?.handle === event.handle && entry.status !== 'Done').length
     const reviewIcon = this.renderReviewStatus(event, family, alternatives)
     const spouse = this.spouses?.get(spouseHandle)
     const claimReview = event ? this.renderClaimReview(event, family, alternatives, undefined, true) : nothing
@@ -1449,20 +1512,20 @@ class ResearchProgress extends LitElement {
           ${spouse ? html`<div class="event-subheading">${personName(spouse)}</div>` : nothing}
         </div>
         <div class="event-evidence">
-          ${event ? html`<div>${this.renderEvent(event, 'Open event in Gramps', false)}</div>` : nothing}
-          ${reason ? html`<div>${reason}</div>` : nothing}
-          ${proxy ? html`<div>${event.type} used as a proxy</div>` : nothing}
+          ${event ? this.renderEvent(event, 'Open event in Gramps', false, review) : nothing}
+          ${reason ? html`<div>${state === 'review' ? this.renderItemStatus('review', reason) : reason}</div>` : nothing}
+          ${proxy ? html`<div>${this.renderItemStatus('review', `${event.type} used as a proxy`)}</div>` : nothing}
           ${review ? html`<div>Differing entries need review</div>` : nothing}
           ${alternatives?.length ? html`
             <ul class="evidence-list" aria-label="Alternate events">${alternatives.map(alternate => html`
-              <li>${this.renderEvent(alternate, 'Open alternate event in Gramps')}
+              <li>${this.renderEvent(alternate, 'Open alternate event in Gramps', true, review)}
                 ${this.renderEventTasks(alternate)}
                 ${family ? nothing : this.renderClaimReview(alternate, undefined, [event, ...alternatives.filter(entry => entry !== alternate)], undefined, true)}</li>
             `)}</ul>
           ` : nothing}
           ${event?.citation_list?.length ? html`
-            <section class="event-citations">
-              <strong class="icon-action"><grampsjs-icon .path=${mdiBookmark} color="currentColor" aria-hidden="true"></grampsjs-icon> Citations:</strong>
+            <details class="event-citations">
+              <summary class="event-disclosure"><grampsjs-icon class="event-disclosure-chevron" .path=${mdiChevronRight} aria-hidden="true"></grampsjs-icon><grampsjs-icon .path=${mdiBookmark} color="currentColor" aria-hidden="true"></grampsjs-icon> ${event.citation_list.length} ${event.citation_list.length === 1 ? 'citation' : 'citations'} · ${event.citation_list.filter(handle => this.evidence?.citations.get(handle)?.media_list?.length).length} with media</summary>
               <ul class="citation-list" aria-label="Citations" role="list">${event.citation_list.map(handle => {
               const citation = this.evidence?.citations.get(handle)
               const source = this.evidence?.sources.get(citation?.source_handle)
@@ -1487,14 +1550,11 @@ class ResearchProgress extends LitElement {
                 </span>` : nothing}
               </li>`
             })}</ul>
-            </section>
+            </details>
           ` : nothing}
           ${this.renderEventTasks(event)}
         </div>
-        <div class="claim-statuses"><span class="item-status" data-state=${state}>
-          <grampsjs-icon .path=${status.icon} color="currentColor" aria-hidden="true"></grampsjs-icon>
-          ${status.label}
-        </span>${this.renderAddEventTask(event)}</div>
+        <div class="claim-statuses">${this.renderItemStatus(state)}${taskCount ? html`<span class="task-count">${taskCount} active ${taskCount === 1 ? 'task' : 'tasks'}</span>` : nothing}${this.renderAddEventTask(event)}</div>
       </li>
     `
   }

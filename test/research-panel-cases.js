@@ -81,7 +81,7 @@ export async function exerciseResearchPanelContract(view, assert, t) {
   assert.match(textOf(view.renderClaimReview(event)), /save was not confirmed/)
   failPut = false
 
-  assert.match(textOf(view.renderPersonTasks(person)), /Research tasks/)
+  assert.match(textOf(view.renderPersonTasks(person)), /All tasks for this person/)
   failGet = true
   await view.openPersonTasks(person)
   assert.match(textOf(view.renderPersonTasks(person)), /Retry/)

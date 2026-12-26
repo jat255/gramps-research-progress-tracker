@@ -56,7 +56,6 @@ test('renders pedigree and checklist for a synthetic ancestor', async () => {
   view.selected = parentSlot
   let text = textOf(view.render())
   assert.match(text, /Progress Tracking/)
-  assert.match(text, /ancestor positions identified/)
   assert.match(text, /Sam Root/)
   assert.match(text, /Look for a birth record/)
   assert.match(text, /Set as root/)
@@ -235,7 +234,7 @@ function handlers(value, marker, found = []) {
   return found
 }
 
-test('view actions submit, change depth, navigate records, and toggle completion', async t => {
+test('view actions change depth, navigate records, and toggle completion', async t => {
   browserEnvironment(t)
   const {view} = await makeView()
   const root = {handle: 'root', gramps_id: 'I1'}
@@ -251,13 +250,10 @@ test('view actions submit, change depth, navigate records, and toggle completion
   view.selected = selected
   let restores = 0
   view.restoreView = async () => { restores++ }
-  let prevented = false
   let template = view.render()
-  handlers(template, '@submit=')[0]({preventDefault() { prevented = true }})
-  assert.equal(prevented, true)
   handlers(template, '@change=')[0]({target: {value: '5'}})
   assert.equal(window.location.searchParams.get('generations'), '5')
-  assert.equal(restores, 2)
+  assert.equal(restores, 1)
   let toggled
   view.toggleDone = person => { toggled = person }
   template = view.renderSelection()
@@ -390,7 +386,7 @@ test('shows named, completed, unavailable, and error states', async t => {
   view.evidenceProblem = true
   view.completionProblem = {handle: 'p'}
   let result = textOf(view.render())
-  for (const text of ['Alex Example Jr (1900)', 'Synthetic failure', 'Loading ancestors', 'marked done', 'Citation details could not load', 'research status could not be saved', 'excluded']) assert.match(result, new RegExp(text.replace(/[()]/g, '\\$&')))
+  for (const text of ['Alex Example Jr (1900)', 'Synthetic failure', 'Loading ancestors', 'Citation details could not load', 'research status could not be saved', 'excluded']) assert.match(result, new RegExp(text.replace(/[()]/g, '\\$&')))
   assert.match(result, /Done/)
   view.selected = {key: '1', state: 'review', child: person}
   assert.match(textOf(view.renderSelection()), /Review the available parent-family records/)
@@ -499,7 +495,7 @@ test('renders empty, dense, and alternative record display states', async t => {
   view.appState = {apiGet() {}}
   view.loading = false
   view.problem = ''
-  assert.match(textOf(view.render()), /Load chart/)
+  assert.match(textOf(view.render()), /Root person/)
   const person = {handle: 'p', gramps_id: 'I1', primary_name: {suffix: 'III'}}
   const checklist = {items: [], cited: 0, applicable: 0, excluded: 0, band: 'Needs review'}
   view.result = {rows: Array.from({length: 7}, (_, i) => i === 0 ? [{key: '', person}] : []), checklists: new Map([['p', checklist]])}

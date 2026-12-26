@@ -51,14 +51,26 @@ for (const [index, [given, surname]] of names.entries()) {
   }
 }
 records.citations.push({handle: 'marriage-citation', source_handle: 'register', page: 'Marriage register', media_list: [{ref: 'scan'}]})
-records.sources.push({handle: 'register', title: 'Maple County vital records'})
+records.sources.push({handle: 'register', title: 'Maple County vital records'}, {
+  handle: 'screenshot-task', gramps_id: 'S0001', title: 'Confirm the birth register entry', private: true,
+  attribute_list: [
+    {type: 'Research Progress: Action', value: JSON.stringify([1, JSON.stringify([
+      'research-action', 'event-task', 'p3', 'p3-Birth', 'screenshot-task',
+    ])])},
+    {type: 'Status', value: 'Open'},
+    {type: 'Priority', value: '1'},
+  ],
+})
 const apiGet = async path => {
   const url = new URL(path, location.origin)
   const kind = url.pathname.split('/')[2]
   if (kind === 'living') return {data: {living: url.pathname.endsWith('/p0')}}
+  if (kind === 'sources' && url.searchParams.has('rules')) {
+    return {data: records.sources.filter(source => source.private)}
+  }
   const handles = url.searchParams.get('handles')?.split(',')
   return {data: (records[kind] ?? []).filter(record => handles ? handles.includes(record.handle) : record.gramps_id === url.searchParams.get('gramps_id'))}
 }
 const view = document.querySelector('research-progress-overview')
-view.appState = {apiGet, settings: {homePerson: 'I0001'}, permissions: {canEdit: true, canViewPrivate: true}, apiPut: async () => ({})}
+view.appState = {apiGet, settings: {homePerson: 'I0001'}, permissions: {canAdd: true, canEdit: true, canViewPrivate: true}, apiPost: async () => ({}), apiPut: async () => ({})}
 view.active = true

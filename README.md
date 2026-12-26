@@ -1,8 +1,17 @@
 # Progress Tracking for Gramps Web
 
-Progress Tracking is a Gramps Web plugin that shows which ancestors are identified and which vital events still need records or citations. The pedigree overview places the root at the bottom and shows the selected line below the chart. Select a person in the overview or branch detail for the evidence checklist and links back to Gramps. Use **Set as root** in the checklist to rebuild the pedigree around that person.
+Progress Tracking is a Gramps Web plugin that shows which ancestors are identified and which vital events still need records or citations. The pedigree overview places the root at the bottom and shows the selected line below the chart. Select a person in the overview or branch detail for the evidence checklist and links back to Gramps. The root and generation controls update the chart automatically. Open the help icon in the pedigree card for the color legend. Use **Set as root** in the checklist to rebuild the pedigree around that person.
 
 Editors with access to private records can mark a person as done or reopen their research from the checklist. Completion is shared in the tree as a person attribute named `Research Progress: Completion`. The darker green checkmark appears in every pedigree position occupied by that person. Vital-record scores and review flags still reflect the underlying evidence.
+
+## Review evidence and track research
+
+- Use **Next step** to open the recommended event in Gramps or start a task with the event and a suggested title filled in.
+- Expand an event’s citation count to see its sources, locators, and media. Select a review icon to assess a claim or citation, or select an existing assessment badge to reopen it.
+- Use the checklist-plus icon to start a task for an event, or **Add task** in **All tasks for this person** to start a general task. Both forms let you change the attachment before saving. **Research details** contains scope, rationale, status, priority, search result, and notes.
+- Expand **Research tasks** beneath an event or use the person summary to find the same tasks. Change status or priority in place, or open the title for details and a link to Gramps. Done tasks move to **Completed**, where they can be reopened.
+
+Tasks are private native Gramps records and appear in the Gramps **Tasks** view for users with private-record access. Task status tracks the work. The evidence badge describes citation and media availability, and the assessment badge records your judgment of the evidence. [Storage and host verification](docs/research-storage.md)
 
 ## Install the Progress Tracking plugin
 
@@ -45,7 +54,7 @@ npm run dev
 
 With Node 26, run `npm run test:coverage` for the Node test report. Run `npm run test:browser:coverage` for a source-mapped Chromium report in `coverage/browser/index.html`. CI runs both reports and the build on pushes and pull requests, summarizes coverage on the Actions run, and uploads the browser report as an artifact. On same-repository pull requests with write access, CI also updates a single coverage comment. The browser report excludes dependencies and includes untested source files. It requires 100% coverage for bytes, statements, branches, functions, and lines, both overall and per source file. The Node report separately requires 100% lines, branches, and functions. Coverage measures execution, and source maps can make browser figures approximate.
 
-Run `npm run test:browser` to exercise the plugin in headless Chrome with a synthetic host session. It covers session isolation, pedigree and evidence display, research completion, root navigation, and error recovery. Set `CHROME_PATH` if the browser is installed outside the path described above. These browser tests use simulated API responses; they do not replace integration testing against a disposable Gramps Web instance.
+Run `npm run test:browser` to exercise the plugin in headless Chrome with a synthetic host session. It covers session isolation, pedigree and evidence display, research completion, claim and citation reviews, the task workflow, root navigation, and error recovery. Set `CHROME_PATH` if the browser is installed outside the path described above. These browser tests use simulated API responses; they do not replace integration testing against a disposable Gramps Web instance.
 
 Add these settings to the local Gramps Web frontend's `config.js`, alongside any existing settings.
 
@@ -56,7 +65,7 @@ window.grampsjsConfig = {
 }
 ```
 
-Sign in to the local Gramps instance and open Progress Tracking in Settings → Plugins. The registered route is `/plugin/research-progress/overview`. The chart starts from your Gramps home person, or you can choose a different person with the Gramps search picker. The plugin reads through the active Gramps Web session. The URL records the root, generation depth, active line, and selected pedigree position so you can bookmark the view or return to it with Back and Forward. At eight to fifteen generations, the overview groups narrow ranges into clickable status bars. Filter to a grandparent line or open a bar to see its people and unresolved positions.
+Sign in to the local Gramps instance and open Progress Tracking in Settings → Plugins. The registered route is `/plugin/research-progress/overview`. The chart starts from your Gramps home person, or you can choose a different person with the Gramps search picker. The plugin reads through the active Gramps Web session. The URL records the root, generation depth, active line, and selected pedigree position so you can bookmark the view or return to it with Back and Forward. At eight to fifteen generations, the overview groups narrow ranges into clickable status bars. Filter to a grandparent line or open a bar to see its people and unresolved positions. In the pedigree overview, selecting a person brings their tile into view in the family line. A thin outline and heavier name mark the selection in both themes.
 
 The local development loader takes a loopback URL. `npm run build` writes `plugin.js` and `manifest.json` to `dist/`.
 
@@ -64,11 +73,11 @@ The optional local replica lives in the Git-ignored `.test-data/current/` direct
 
 ## How the trial scores a person
 
-- **Vitals missing**, **Needs citation**, and **Vitals cited** show the lowest state among assessed vital events. Chart cells include the band in their accessible names. Grouped bars announce their status counts. The counts track identified pedigree positions and unique ancestors separately.
+- **Vitals missing**, **Needs citation**, and **Vitals cited** show the lowest state among assessed vital events. Chart cells include the band in their accessible names. Grouped bars announce their status counts.
 - A vital event counts as cited when at least one citation attached to the event has its own media attachments. The checklist shows the spouse for each visible union, plus the source, locator, and media count for each citation when visible. Review flags call out missing places, unknown marriage status, differing event entries, proxy evidence, and unavailable records.
 - The chart follows visible parent links marked Birth. Adoptive, unclassified, and conflicting parent links are surfaced for review. Unreached generations above a missing parent stay blank.
-- The checklist uses designated birth and death events when available and reads marriages from families. When death applicability remains uncertain, the checklist keeps it open for review outside the vital count. Gramps can return a positive living estimate when its date evidence is insufficient. Unknown marriage applicability also stays open, and established exclusions such as a family explicitly recorded as unmarried are shown separately. When visible alternate entries disagree, the checklist links to them.
+- The checklist uses designated birth and death events when available and reads marriages from families. When death applicability remains uncertain, the checklist keeps it open for review outside the vital count. Gramps can return a positive living estimate when its date evidence is insufficient. Unknown marriage applicability also stays open, and established exclusions such as a family explicitly recorded as unmarried are shown separately. When visible alternate entries disagree, the checklist links to them. Purple review badges identify the details that need checking, such as a missing place or a proxy event.
 
 ## Known limitations
 
-Importing Gramps XML into an existing tree can reassign internal record IDs. Imported claim assessments remain readable through their linked records, and imported research tasks remain available in Gramps Tasks. Progress Tracking cannot automatically reconnect those tasks to their original gaps or person-level research lists. Desktop Sync and XML import into a fresh tree preserved those associations in testing.
+Importing Gramps XML into an existing tree can reassign internal record IDs. Imported claim assessments remain readable through their linked records, and imported research tasks remain available in Gramps Tasks. Progress Tracking cannot automatically reconnect those tasks to their original events or person-level research lists. Desktop Sync and XML import into a fresh tree preserved those associations in testing.

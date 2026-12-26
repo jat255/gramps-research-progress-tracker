@@ -52,13 +52,14 @@ export async function exerciseRecordVariants(page, main) {
   })
   const detail = main.getByRole('region', {name: 'Vital record checklist'})
   await detail.getByText('Synthetic Spouse').first().waitFor()
+  await detail.locator('.event-citations > summary').first().click()
   assert.match(await main.locator('.root-control').innerText(), /Alex Morgan Example Jr \(1890–1892\)/)
   await main.getByRole('button', {name: /Conflicting birth-parent links/}).first().waitFor()
   for (const message of [
     'Review the differing birth entries.', 'Baptism used as a proxy', 'about 1891', 'Possibly Example Township',
     '1892', 'Place details unavailable', 'Date not recorded',
     'Source details unavailable', 'Citation details unavailable', 'Family recorded as unmarried.',
-    'Check the status of this union.', '✓ Done',
+    'Check the status of this union.', '✓ Person research done',
   ]) assert.match(await detail.innerText(), new RegExp(message))
   const birthItem = detail.locator('.checklist-item').first()
   const citations = birthItem.getByRole('button', {name: 'Open citation', exact: true})
@@ -105,7 +106,7 @@ export async function exerciseRecordVariants(page, main) {
   }
 
   const refresh = async expected => {
-    await main.getByRole('button', {name: 'Refresh chart'}).click()
+    await page.evaluate(() => window.dispatchEvent(new Event('db:changed')))
     await detail.locator('p').filter({hasText: expected}).first().waitFor()
   }
   await page.evaluate(() => { window.recordVariants.birth.citation_list = ['no-media'] })
@@ -158,7 +159,7 @@ export async function exerciseRecordVariants(page, main) {
   })
   await refresh('Find the place for the death event.')
   await page.evaluate(() => { window.recordVariants.death.profile = {place_name: 'Example'} })
-  await main.getByRole('button', {name: 'Refresh chart'}).click()
+  await page.evaluate(() => window.dispatchEvent(new Event('db:changed')))
   await detail.getByText('Synthetic Spouse').waitFor()
   assert.doesNotMatch(await detail.innerText(), /Next step/)
   await page.evaluate(() => {
@@ -441,7 +442,7 @@ export async function exerciseResearchWorkflow(page, main) {
     const records = {
       people: [{handle: 'person', gramps_id: 'I1', family_list: ['family'], event_ref_list: [{ref: 'birth'}, {ref: 'residence'}, {ref: 'death'}]}],
       families: [{handle: 'family', father_handle: 'person', event_ref_list: [{ref: 'marriage'}]}],
-      events: [{handle: 'birth', type: 'Birth', citation_list: ['first', 'second']},
+      events: [{handle: 'birth', gramps_id: 'E1', type: 'Birth', citation_list: ['first', 'second']},
         {handle: 'residence', type: 'Residence', date: {text: '1900'}},
         {handle: 'death', type: 'Death', citation_list: ['death-citation']}, {handle: 'marriage', type: 'Marriage'}],
       citations: [{handle: 'first', page: 'First record'}, {handle: 'second', page: 'Second record'}, {handle: 'death-citation', media_list: ['media']}],
@@ -488,6 +489,17 @@ export async function exerciseResearchWorkflow(page, main) {
   const detail = main.getByRole('region', {name: 'Vital record checklist'})
   const reviewDialog = detail.locator('.claim-review-dialog')
   const before = await detail.locator('.detail-summary').innerText()
+  await page.evaluate(() => {
+    window.workflowNavPath = null
+    window.view.addEventListener('nav', event => { window.workflowNavPath = event.detail.path }, {once: true})
+  })
+  await detail.getByRole('button', {name: 'Open birth event in Gramps', exact: true}).click()
+  assert.equal(await page.evaluate(() => window.workflowNavPath), 'event/E1')
+  await detail.getByRole('button', {name: 'Create research task', exact: true}).click()
+  const recommendedTask = detail.getByRole('dialog')
+  assert.equal(await recommendedTask.getByLabel('Attach to').inputValue(), 'birth')
+  assert.equal(await recommendedTask.getByLabel('Task title').inputValue(), 'Find a birth citation with media')
+  await recommendedTask.getByRole('button', {name: 'Cancel'}).click()
   await detail.locator('summary').filter({hasText: 'Residence claims'}).click()
   await detail.locator('.residence-list').getByRole('button', {name: 'Review claim', exact: true}).click()
   assert.equal(await reviewDialog.evaluate(node => node.matches(':modal')), true)
@@ -501,7 +513,7 @@ export async function exerciseResearchWorkflow(page, main) {
     const description = `${label}: ${reasoning}`
     const icon = detail.getByRole('button', {name: `Close review · ${description}`})
     await icon.waitFor()
-    assert.equal(await icon.getAttribute('title'), description)
+    assert.equal(await icon.getAttribute('title'), `Review: ${description}`)
     assert.equal(await icon.getAttribute('data-outcome'), value)
   }
   await detail.getByLabel('Assessment').selectOption('uncertain')
@@ -510,7 +522,7 @@ export async function exerciseResearchWorkflow(page, main) {
   await detail.getByText(/Uncertain.*The date is approximate/).waitFor()
   await reviewDialog.getByRole('button', {name: 'Close', exact: true}).click()
   await detail.locator('.residence-list').getByRole('button', {name: 'Open review · Uncertain: The date is approximate.'}).waitFor()
-  await main.getByRole('button', {name: 'Refresh chart'}).click()
+  await page.evaluate(() => window.dispatchEvent(new Event('db:changed')))
   const residence = detail.locator('.residence-research')
   await residence.waitFor()
   if (!await residence.getAttribute('open') && !await residence.locator('.residence-list').isVisible()) {
@@ -525,21 +537,26 @@ export async function exerciseResearchWorkflow(page, main) {
 
   const dialog = detail.getByRole('dialog')
   const death = detail.locator('.checklist-item').filter({has: page.locator('.event-label strong', {hasText: 'Death'})})
-  await page.setViewportSize({width: 430, height: 900})
+  await page.setViewportSize({width: 390, height: 900})
   for (const title of ['Death register', 'Death index', 'Burial notice']) {
     await death.getByRole('button', {name: /Add research task for Death/}).click()
     await dialog.getByLabel('Task title').fill(title)
     assert.equal(await dialog.evaluate(node => node.matches(':modal')), true)
-    assert.ok((await dialog.boundingBox()).width < 430)
+    assert.ok((await dialog.boundingBox()).width < 390)
     await dialog.getByRole('button', {name: 'Create task', exact: true}).click()
     await dialog.getByRole('heading', {name: title, exact: true}).waitFor()
     await dialog.getByRole('button', {name: 'Dismiss dialog'}).click()
+    if (title === 'Death register') {
+      const tasks = death.locator('.event-tasks')
+      assert.equal(await tasks.evaluate(node => node.open), false)
+      await tasks.locator('summary').click()
+    }
     await death.getByRole('button', {name: title, exact: true}).waitFor()
   }
   assert.equal(await death.locator('.event-tasks .task-row').count(), 3)
-  assert.match(await death.innerText(), /Cited/)
+  assert.match(await death.innerText(), /Citation with media/)
   assert.equal(await detail.locator('.checklist-item').last().locator('.event-label strong').textContent(), 'Marriage')
-  assert.equal(await detail.getByRole('button', {name: 'Research tasks 3 active'}).getAttribute('aria-expanded'), 'false')
+  assert.equal(await detail.getByRole('button', {name: 'All tasks for this person 3 active tasks'}).getAttribute('aria-expanded'), 'false')
   await page.setViewportSize({width: 1280, height: 900})
 
   const birth = detail.locator('.checklist-item').first()
@@ -547,6 +564,7 @@ export async function exerciseResearchWorkflow(page, main) {
   await addTask.click()
   assert.equal(await dialog.getByLabel('Attach to').inputValue(), 'birth')
   await dialog.getByLabel('Task title').fill('Find a birth citation')
+  await dialog.getByText('Research details', {exact: true}).click()
   await dialog.getByLabel('Search scope').fill('County registers, 1890–1900')
   await dialog.getByLabel('Rationale').fill('Search both places of residence')
   await dialog.getByLabel('Status', {exact: true}).selectOption('Blocked')
@@ -559,10 +577,12 @@ export async function exerciseResearchWorkflow(page, main) {
   await dialog.getByLabel('Task title').fill('Discarded title')
   await dialog.getByRole('button', {name: 'Cancel', exact: true}).click()
   await dialog.getByRole('button', {name: 'Dismiss dialog'}).click()
+  await birth.locator('.event-tasks > summary').click()
   await birth.getByLabel('Status · Find a birth citation').selectOption('Done')
   assert.equal(await detail.locator('.detail-summary').innerText(), before)
   assert.match(await birth.innerText(), /Needs citation/)
 
+  await birth.locator('.event-citations > summary').click()
   const citationRows = birth.getByRole('list', {name: 'Citations'}).getByRole('listitem')
   for (const [index, outcome, label] of [[0, 'verified', 'Supports'], [1, 'contradicted', 'Contradicts']]) {
     const row = citationRows.nth(index)
@@ -573,13 +593,16 @@ export async function exerciseResearchWorkflow(page, main) {
     await reviewDialog.getByLabel('Reasoning').press('Control+Enter')
     await row.getByRole('button', {name: `Open review · ${[label, reasoning].filter(Boolean).join(': ')}`, exact: true}).waitFor()
   }
-  await main.getByRole('button', {name: 'Refresh chart'}).click()
+  await page.evaluate(() => window.dispatchEvent(new Event('db:changed')))
+  if (!await birth.locator('.event-citations').getAttribute('open') && !await citationRows.first().isVisible()) {
+    await birth.locator('.event-citations > summary').click()
+  }
   await citationRows.nth(0).getByRole('button', {name: /^Open review · Supports:/}).click()
   await reviewDialog.getByText(/Created .* by sample-editor/).waitFor()
   await reviewDialog.getByRole('button', {name: 'Close', exact: true}).click()
   await citationRows.nth(1).getByRole('button', {name: 'Open review · Contradicts', exact: true}).waitFor()
 
-  const toggle = detail.getByRole('button', {name: /^Research tasks/})
+  const toggle = detail.getByRole('button', {name: /^All tasks for this person/})
   assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
   await toggle.click()
   const tasks = detail.getByRole('region', {name: 'Research tasks'})
@@ -593,6 +616,7 @@ export async function exerciseResearchWorkflow(page, main) {
   for (const year of [1940, 1950]) {
     await detail.getByRole('button', {name: 'Add task', exact: true}).click()
     assert.equal(await dialog.getByLabel('Attach to').inputValue(), '')
+    await dialog.getByText('Research details', {exact: true}).click()
     const status = dialog.getByLabel('Status', {exact: true})
     assert.equal(await status.locator('selectedcontent').count(), 0)
     await status.selectOption('In Progress')
