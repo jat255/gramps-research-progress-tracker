@@ -1,0 +1,216 @@
+<!doctype html><html lang="en" class="standalone"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Research Progress task mockup</title>
+<style>
+*{box-sizing:border-box}body{font:15px/1.5 var(--font-sans,system-ui,sans-serif);color:var(--foreground,#28251f);margin:0}h1,h2,h3,p{margin:0}h1{font:700 32px Georgia,serif}h2{font-size:19px}header{padding:16px 0;border-bottom:1px solid var(--border,#ddd5c9)}small,.muted{color:var(--muted-foreground,#665f55)}.row,.bar,.item{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.row,.item{padding:11px 0;border-bottom:1px solid var(--border,#ddd5c9)}section{margin:16px 0}.task{background:var(--secondary,#f2eee7);border-radius:10px;padding:10px 12px;margin-top:8px}.pill{border-radius:20px;padding:3px 9px;font-size:12px;background:var(--secondary,#eeeae0)}.warning{background:var(--warning-surface,#f5e4b5);color:var(--warning-foreground,#554009)}button,input,textarea,select{font:inherit;color:inherit}button{cursor:pointer;border:1px solid var(--border,#b9afa1);border-radius:8px;background:var(--card,#fff);padding:5px 10px}.link{border:0;padding:0;background:none;text-align:left;text-decoration:underline;text-underline-offset:3px}.primary{background:var(--primary,#594538);color:var(--primary-foreground,#fff)}button:focus-visible{outline:2px solid var(--ring,#765939);outline-offset:3px}dialog{color:inherit;background:var(--popover,#fff);border:1px solid var(--border,#b9afa1);border-radius:14px;width:min(92%,490px);padding:18px;max-height:90%;overflow:auto}dialog::backdrop{background:#0006}label{display:block;margin:10px 0}input,textarea,select{display:block;width:100%;background:var(--background,#fff);border:1px solid var(--border,#b9afa1);border-radius:6px;padding:6px}dd{margin:0 0 10px;white-space:pre-wrap}dt{font-weight:600}summary{cursor:pointer}footer{min-height:24px}
+html.standalone body{max-width:960px;margin-inline:auto;padding:24px clamp(16px,4vw,40px)}
+.event-actions{display:flex;align-items:center;gap:7px}.event-add{display:grid;place-items:center;width:34px;height:34px;padding:0;border:0;background:transparent;color:var(--muted-foreground,#665f55)}.event-add:hover,.event-add:focus-visible{background:var(--secondary,#f2eee7)}.task .item:last-child{border-bottom:0}
+.task-heading{margin:10px 0 3px 12px}.task-heading .kind{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:650;color:var(--muted-foreground,#605951)}[data-event] .task{margin:0 0 0 12px;padding:0 0 0 10px;border-left:2px solid var(--border,#ccc3b6);border-radius:0;background:transparent}[data-event] .item{justify-content:flex-start;padding:4px 0}
+.event-group{border-bottom:1px solid var(--border,#ddd5c9)}.event-group .row{border:0}.event-group [data-event]:not(:empty){padding-bottom:14px}.event-group .task-heading{margin-top:0}.event-group [data-event] .item{border:0}.task-state{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;line-height:1.35;padding:2px 8px;border:1px solid var(--border,#d5dedf)}.task-state[data-state=todo]{background:var(--info-surface,#e8f2f5);color:var(--info-foreground,#274c5a)}
+.status-options{display:grid;gap:4px;margin-top:6px}.status-options button{text-align:left}.status-options .pill{background:transparent;border:0}.task-meta,.priority,.priority-options,.priority-options label{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.priority{font-size:12px}.priority-field label{margin-bottom:0}.priority-input{position:relative}.priority-input select:focus-visible{outline:2px solid var(--ring,#765939);outline-offset:2px}#priorityIcon{position:absolute;inset-inline-start:9px;top:50%;transform:translateY(-50%);pointer-events:none}#priorityIcon:not([hidden])+select{padding-inline-start:31px}.priority-input{max-width:15rem}
+@supports (appearance:base-select){
+ .task-select,.task-select::picker(select){appearance:base-select}
+ .task-select{display:inline-flex;align-items:center;justify-content:space-between;padding:5px 9px;gap:8px}
+ .task-select selectedcontent{display:inline-flex;align-items:center}
+ .task-select::picker-icon{margin-inline-start:auto;flex:none}
+ #priorityIcon{display:none}
+ #priorityIcon:not([hidden])+select{padding-inline-start:9px}
+ .task-select::picker(select){margin-top:3px;border:1px solid var(--border,#b9afa1);border-radius:8px;background:var(--popover,#fff);color:inherit;padding:3px;box-shadow:0 4px 14px #0002}
+ .task-select option{min-height:32px;padding:4px 8px;gap:8px}
+ .task-select option:checked{background:var(--secondary,#eeeae0)}
+ .task-select option:is(:hover,:focus-visible){background:var(--accent,#e1eaf5);color:var(--accent-foreground,#232c35)}
+ .task-select .priority{display:inline-flex;font-size:inherit}
+}
+.task-detail-meta{display:flex;align-items:center;gap:16px;flex-wrap:wrap}.task-detail-meta label{font-size:13px}.status-input{position:relative}.status-input select{min-width:135px;padding-inline-start:29px}.currentStatusIcon{position:absolute;inset-inline-start:8px;top:50%;transform:translateY(-50%);display:flex;pointer-events:none}.edit-task-meta{display:flex;gap:12px;flex-wrap:wrap}.edit-task-meta>div{flex:1 1 135px;max-width:15rem}.edit-task-meta label{margin:0}.edit-task-meta select{min-height:35px}
+#editor label,.task-detail-meta label{font-size:12px;font-weight:650;color:var(--muted-foreground,#605951)}
+#editor :is(input,textarea,select),.task-detail-meta select{font-size:15px;font-weight:400;color:var(--foreground,#28251f)}
+#editor label>:is(input,textarea,select),.edit-task-meta label+div,.priority-field label+.priority-input,.task-detail-meta label>.status-input{margin-top:4px}
+.quick-picker{position:relative;display:inline-flex;align-items:center;gap:3px;padding:2px 5px;border-radius:6px}.quick-picker:hover,.quick-picker:focus-within{background:var(--secondary,#eeeae0)}.quick-picker:focus-within{outline:2px solid var(--ring,#765939)}.quick-picker select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.quick-picker>.priority{border-radius:20px;padding:2px 8px;line-height:1.35;border:1px solid var(--border,#d5dedf);background:var(--secondary,#eeeae0)}
+.quick-picker:has(>.priority){border-radius:20px}
+#detailPriorityIcon{position:absolute;inset-inline-start:8px;top:50%;transform:translateY(-50%);pointer-events:none}#detailPriorityIcon[hidden]+select{padding-inline-start:6px}
+.task-queue{margin:12px 0}.task-queue>.bar{justify-content:flex-start;gap:8px}.task-queue #add{margin-inline-start:auto;font-size:13px;padding:4px 9px}
+.queue-count{font-size:11px;font-weight:600;color:var(--muted-foreground,#605951);background:var(--secondary,#eeeae0);border-radius:20px;padding:2px 7px}
+.queue-group{margin:8px 0 0}.queue-group h3{font-size:12px;font-weight:650;color:var(--muted-foreground,#605951)}
+.queue-group .item{padding:3px 0;border:0;gap:3px 10px}.queue-group .quick-picker{padding:1px 2px}
+.completed{margin-top:9px;border-top:1px solid var(--border,#ddd5c9)}.completed summary{list-style:none;display:flex;align-items:center;gap:7px;padding:5px 3px;font-size:13px;font-weight:600;color:var(--muted-foreground,#605951);border-radius:5px}
+.completed summary::-webkit-details-marker{display:none}.completed summary:hover,.completed summary:focus-visible{background:var(--secondary,#eeeae0)}
+.complete-icon{color:var(--success,#48813e)}.disclosure-icon{margin-inline-start:auto;width:7px;height:7px;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:rotate(45deg);margin-inline-end:7px}
+.completed[open] .disclosure-icon{transform:rotate(225deg)}.completed-list{padding:0 8px 5px 15px}.completed-list .queue-group{margin-top:3px}
+
+.queue-header{position:relative;--queue-header-height:34px}.queue-header #add{gap:5px;position:absolute;inset-inline-end:0;top:0;height:var(--queue-header-height);display:inline-flex;align-items:center;justify-content:center}
+.queue-disclosure>summary{display:flex;align-items:center;gap:7px;min-height:var(--queue-header-height);margin-inline-end:108px;padding:3px 6px;list-style:none;border-radius:5px}
+.queue-disclosure>summary::-webkit-details-marker{display:none}.queue-disclosure>summary:hover,.queue-disclosure>summary:focus-visible{background:var(--secondary,#eeeae0)}
+.queue-disclosure[open]>summary .disclosure-icon{transform:rotate(225deg)}
+
+.queue-disclosure>#queue{padding-inline-start:clamp(12px,3vw,22px)}
+.queue-group .item{margin-inline-start:10px}
+
+#sheet select{appearance:none;padding-inline-end:30px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23665f55' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");background-repeat:no-repeat;background-size:16px;background-position:right 8px center}
+@supports (appearance:base-select){
+ #sheet .task-select{appearance:base-select}
+ #sheet .task-select::picker-icon{display:none}
+}
+@media (forced-colors:active){
+ #sheet select,#sheet .task-select{appearance:auto;background-image:none}
+}
+
+.picker-input{position:relative;margin-top:4px}.picker-fallback-icon{position:absolute;display:flex;inset-inline-start:8px;top:50%;transform:translateY(-50%);pointer-events:none}.picker-fallback-icon[hidden]{display:none}.picker-fallback-icon:not([hidden])+select{padding-inline-start:29px}.choice-content{display:inline-flex;align-items:center;gap:7px}.task-detail-meta{align-items:flex-end;margin:10px 0}.task-detail-meta .task-picker{min-width:135px}
+</style>
+<header><div class="bar"><small>Research Progress / People</small><button id="native">Gramps Tasks preview</button></div><h1>Clara Whitaker</h1><p class="muted">2 of 3 vital events cited</p></header>
+<main><section aria-label="Vital events">
+<div class="event-group"><div class="row"><div><strong>Birth</strong><br><small>1894 · Portland</small></div><span class="pill">Cited</span></div>
+<div data-event="Birth"></div></div>
+<div class="event-group"><div class="row"><div><strong>Death</strong><br><small>1963 · Salem</small></div><span class="pill warning">Needs citation</span></div>
+<div data-event="Death"></div></div>
+<div class="event-group"><div class="row"><div><strong>Marriage</strong><br><small>1916 · Portland</small></div><span class="pill">Cited</span></div>
+<div data-event="Marriage"></div></div>
+</section><section class="task-queue" aria-labelledby="heading"><div class="queue-header"><button id="add" aria-label="Add task" title="Add task"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m3 6 2 2 3-4m-5 11 2 2 3-4m3-7h9m-9 9h3m4 3h5m-2.5-2.5v5"/></svg> Add task</button><details class="queue-disclosure"><summary><h2 id="heading">Research tasks</h2><span class="queue-count" id="activeCount"></span><span class="disclosure-icon" aria-hidden="true"></span></summary><div id="queue"></div></details></div></section><footer role="status" id="feedback"></footer></main>
+<dialog id="sheet" aria-labelledby="dialogTitle"><div class="bar"><small id="context"></small><button id="dismiss" aria-label="Dismiss dialog">×</button></div><h2 id="dialogTitle"></h2><div id="detail"></div></dialog>
+<script>
+const tasks=[
+ {group:'Death',title:'Find citation for death',priority:'High',scope:'Look for a 1963 obituary in Salem newspapers.',reason:'Confirm the date and place of death.',outcome:'',status:'Open'},
+ {group:'Death',title:'Request the death certificate',notes:'Requested from the State of Rhode Island on Dec. 23 by email.',priority:'Medium',scope:'Check the county vital records office.',reason:'Confirm the recorded cause of death.',outcome:'',status:'In Progress'},
+ {group:'Death',title:'Check the cemetery register',priority:'Low',scope:'Search burial entries for May 1963.',reason:'Confirm the burial location.',outcome:'',status:'Blocked'},
+ {group:'General',title:'Check the family papers for letters',scope:'Review the Whitaker correspondence folder.',reason:'Identify relatives mentioned by name.',outcome:'',status:'Open'},
+ {group:'Birth',title:'Locate the birth register entry',scope:'Check the Portland register.',reason:'Confirm the birth date.',outcome:'Evidence found',status:'Done'}
+];
+const get=id=>document.getElementById(id);
+const safe=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const symbols={
+ 'Open':['#4078fa','<circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/>'],
+ 'In Progress':['#ee9926','<circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4a4 4 0 1 1-2.8 6.8L8 8Z" fill="currentColor"/>'],
+ 'Blocked':['#af2522','<circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M4.5 8h7" stroke="white" stroke-width="1.5"/>'],
+ 'Done':['#59a64e','<circle cx="8" cy="8" r="7" fill="currentColor"/><path d="m3.8 8 2.7 2.7 5.7-5.7" fill="none" stroke="white" stroke-width="1.5"/>']
+};
+const status=t=>{
+ const label=t.status||'Open';
+ const [color,shape]=symbols[label];
+ return '<span class="pill task-state"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" style="color:'+color+'">'+shape+'</svg>'+label+'</span>';
+};
+const priorities={
+ High:['#af2522','<path d="m3 7 5-5 5 5M3 13l5-5 5 5" fill="none" stroke="currentColor" stroke-width="1.8"/>'],
+ Medium:['#929292','<circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="currentColor"/>'],
+ Low:['#59a64e','<path d="m3 3 5 5 5-5M3 9l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8"/>']
+};
+const priority=value=>{
+ if(!value)return '';
+ const [color,shape]=priorities[value];
+ return '<span class="priority" title="'+value+' priority"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" style="color:'+color+'">'+shape+'</svg>'+value+'</span>';
+};
+const button=(t,label)=>'<button class="link" data-task="'+tasks.indexOf(t)+'">'+safe(label||t.title)+'</button>';
+function quickPicker(t,field,choices,display){
+ const label=(field==='status'?'Status':'Priority')+' for '+t.title;
+ return '<span class="quick-picker">'+display+'<select aria-label="'+safe(label)+'" data-quick="'+field+'" data-index="'+tasks.indexOf(t)+'">'+choices.map(value=>'<option value="'+value+'"'+(value===(t[field]||'')?' selected':'')+'>'+(value||'No priority')+'</option>').join('')+'</select></span>';
+}
+const item=(t,group=true)=>'<div class="item"><div>'+(group?'<small>'+t.group+'</small><br>':'')+button(t)+'</div>'+'<div class="task-meta">'+quickPicker(t,'status',Object.keys(symbols),status(t))+quickPicker(t,'priority',['',...Object.keys(priorities)],priority(t.priority)||'<span class="priority">Set priority</span>')+'</div></div>';
+const sheet=get('sheet');
+function render(){
+ const open=tasks.filter(t=>t.status!=='Done'), done=tasks.filter(t=>t.status==='Done');
+ for(const host of document.querySelectorAll('[data-event]')){
+  const group=host.dataset.event;
+  const linked=tasks.filter(t=>t.group===group && t.status!=='Done');
+  host.innerHTML=linked.length?"<p class=\"task-heading\"><span class=\"kind\"><svg aria-hidden=\"true\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m3 6 2 2 3-4m-5 11 2 2 3-4m3-7h9m-9 9h9\"/></svg> Research tasks:</span></p><div class=\"task\">"+linked.map(t=>item(t,false)).join('')+'</div>':'';
+  const row=host.previousElementSibling;
+  if(row.querySelector('.event-add'))continue;
+  const actions=document.createElement('div');
+  actions.className='event-actions';
+  row.append(actions);
+  actions.append(row.querySelector('.pill'));
+  const add=document.createElement('button');
+  add.type='button';
+  add.className='event-add';
+  add.title='Add '+group.toLowerCase()+' task';
+  add.setAttribute('aria-label',add.title);
+  add.innerHTML='<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m3 6 2 2 3-4m-5 11 2 2 3-4m3-7h9m-9 9h3m4 3h5m-2.5-2.5v5"/></svg>';
+  add.onclick=()=>edit({group});
+  actions.append(add);
+ }
+ get('activeCount').textContent=open.length+' active';
+ const queue=get('queue');
+ const completedOpen=queue.querySelector('details')?.open;
+ const groups=entries=>[...new Set(entries.map(t=>t.group))].map(group=>
+  '<div class="queue-group"><h3>'+safe(group)+'</h3>'+entries.filter(t=>t.group===group).map(t=>item(t,false)).join('')+'</div>'
+ ).join('');
+ queue.innerHTML=(groups(open)||'<p class="muted">No active tasks.</p>')+
+  (done.length?'<details class="completed"'+(completedOpen?' open':'')+'><summary><span class="complete-icon" aria-hidden="true">✓</span> Completed <span class="queue-count">'+done.length+'</span><span class="disclosure-icon" aria-hidden="true"></span></summary><div class="completed-list">'+groups(done)+'</div></details>':'');
+
+}
+function show(group,title,html){
+ get('context').textContent=group;get('dialogTitle').textContent=title;get('detail').innerHTML=html;
+ if(!sheet.open)sheet.showModal();
+}
+const richSelect=CSS.supports('appearance','base-select')&&CSS.supports('selector(::picker(select))');
+const choiceIcon=(field,value)=>{
+ const markup=field==='status'?status({status:value}):priority(value);
+ return markup.match(/<svg.*?<\/svg>/)?.[0]||'';
+};
+function taskPicker(field,t){
+ const isStatus=field==='status';
+ const label=isStatus?'Status':'Priority (optional)';
+ const values=isStatus?Object.keys(symbols):['',...Object.keys(priorities)];
+ const current=t[field]||(isStatus?'Open':'');
+ const options=values.map(value=>'<option value="'+value+'"'+(value===current?' selected':'')+'>'+
+  (richSelect?'<span class="choice-content">'+choiceIcon(field,value)+(value||'No priority')+'</span>':value||'No priority')+'</option>').join('');
+ return '<div class="task-picker"><label for="task-'+field+'">'+label+'</label><div class="picker-input">'+
+  '<span class="picker-fallback-icon" aria-hidden="true"></span><select class="task-select" id="task-'+field+'" name="'+field+'">'+
+  (richSelect?'<button type="button"><selectedcontent></selectedcontent></button>':'')+options+'</select></div></div>';
+}
+function bindTaskPickers(onChange){
+ for(const field of ['status','priority']){
+  const picker=get('task-'+field);
+  const icon=picker.previousElementSibling;
+  const updateIcon=()=>{
+   icon.innerHTML=richSelect?'':choiceIcon(field,picker.value);
+   icon.hidden=!icon.innerHTML;
+  };
+  updateIcon();
+  picker.onchange=()=>{updateIcon();onChange?.(field,picker.value)};
+ }
+}
+function read(t,native=false){
+ show(native?'Gramps Tasks preview · '+t.group:t.group+' · Clara Whitaker',t.title,
+ '<div class="task-detail-meta">'+taskPicker('status',t)+taskPicker('priority',t)+'</div><dl><dt>Search scope</dt><dd>'+safe(t.scope||'—')+'</dd><dt>Rationale</dt><dd>'+safe(t.reason||'—')+'</dd>'+(t.outcome?'<dt>Search result</dt><dd>'+safe(t.outcome)+'</dd>':'')+(t.notes?.trim()?'<dt>Notes</dt><dd>'+safe(t.notes)+'</dd>':'')+'</dl><div class="bar"><button class="primary" id="editTask">Edit task</button><button class="link" id="switch">'+(native?'Back to Research Progress':'Open in Gramps')+'</button></div>');
+ get('editTask').onclick=()=>edit(t,native);
+ get('switch').onclick=()=>read(t,!native);
+ bindTaskPickers((field,value)=>{
+  t[field]=value;render();get('feedback').textContent='Task '+field+' updated.';
+ });
+}
+function edit(t,native=false){
+ const existing=tasks.includes(t);
+ show(existing?t.group+' · Clara Whitaker':'Clara Whitaker',existing?'Edit task':'New task',
+ '<form id="editor">'+(existing?'':'<label>Attach to<select name="group">'+
+ ['General','Birth','Death','Marriage'].map(group=>(group==='Birth'?'<optgroup label="Events">':'')+'<option value="'+group+'"'+
+ (group===t.group?' selected':'')+'>'+({General:'Clara Whitaker (person)',Birth:'Birth · 1894 · Portland',Death:'Death · 1963 · Salem',Marriage:'Marriage · 1916 · Portland'}[group])+
+ '</option>').join('')+'</optgroup></select></label>')+'<label>Task title<input name="title" required value="'+safe(t.title||'')+'"></label><label>Search scope<textarea name="scope">'+safe(t.scope||'')+'</textarea></label><label>Rationale<textarea name="reason">'+safe(t.reason||'')+'</textarea></label><div class="edit-task-meta">'+taskPicker('status',t)+taskPicker('priority',t)+'</div><label>Search result (optional)<select name="outcome"><option value="">Select a result</option>'+['Evidence found','No evidence found','Inconclusive'].map(v=>'<option'+(v===t.outcome?' selected':'')+'>'+v+'</option>').join('')+'</select></label><label>Notes (optional)<textarea name="notes" rows="2">'+safe(t.notes||'')+'</textarea></label><div class="bar"><button class="primary" aria-keyshortcuts="Meta+Enter Control+Enter">'+(existing?'Save changes':'Create task')+'</button><button type="button" id="cancel">Cancel</button></div></form>');
+ bindTaskPickers();
+ get('cancel').onclick=()=>existing?read(t,native):sheet.close();
+ get('editor').onsubmit=e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.target));if(!data.title.trim())return;Object.assign(t,data,{title:data.title.trim()});if(!existing)tasks.push(t);render();get('feedback').textContent=existing?'Changes saved.':'Task created.';read(t,native)};
+}
+document.addEventListener('change',event=>{
+ const field=event.target.dataset.quick;
+ if(!field)return;
+ const index=event.target.dataset.index;
+ const task=tasks[Number(index)];
+ const inDialog=sheet.contains(event.target);
+ task[field]=event.target.value;
+ render();
+ if(inDialog)get('native').click();
+ const root=inDialog?sheet:document;
+ const replacement=root.querySelector('[data-quick="'+field+'"][data-index="'+index+'"]');
+ if(replacement && replacement.getClientRects().length)replacement.focus();
+ else if(!inDialog)get('queue').querySelector('summary')?.focus();
+ get('feedback').textContent='Task '+field+' updated.';
+});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-task]');if(b)read(tasks[Number(b.dataset.task)],sheet.open&&get('context').textContent==='Native task list simulation')});
+sheet.addEventListener('keydown',event=>{
+ if(event.key!=='Enter'||(!event.metaKey&&!event.ctrlKey)||event.isComposing||event.repeat||event.defaultPrevented)return;
+ const form=get('editor');
+ if(!form||!sheet.open)return;
+ event.preventDefault();
+ form.requestSubmit();
+});
+get('dismiss').onclick=()=>sheet.close();
+get('add').onclick=()=>{document.querySelector('.queue-disclosure').open=true;edit({group:'General'})};
+get('native').onclick=()=>show('Native task list simulation','Gramps Tasks',tasks.map(t=>item(t)).join(''));
+render();
+</script></html>

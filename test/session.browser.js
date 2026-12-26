@@ -8,7 +8,7 @@ import {globSync} from 'node:fs'
 import {chromium} from 'playwright-core'
 import {MCR} from 'monocart-coverage-reports'
 import {checkBrowserCoverage} from './browser-coverage.js'
-import {exerciseChartControls, exerciseRecordVariants, exerciseSessionChanges} from './session-scenarios.browser.js'
+import {exerciseChartControls, exerciseRecordVariants, exerciseResearchWorkflow, exerciseSessionChanges} from './session-scenarios.browser.js'
 
 const browserPath = process.env.CHROME_PATH || (process.platform === 'darwin'
   ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'chromium')
@@ -82,7 +82,6 @@ try {
   await page.waitForTimeout(100)
   const visible = await page.locator('research-progress-overview main').innerText()
   assert.doesNotMatch(visible, /Private Ancestor|Private locator|Private source/)
-  assert.match(visible, /0 \/ 2\s+ancestor positions identified/)
   assert.equal(await page.evaluate(() => window.view.evidence?.sources?.has('source') ?? false), false)
   assert.equal(await page.getByRole('button', {name: /Private Ancestor/}).count(), 0)
   // Exercise the interface through user actions against a synthetic host session.
@@ -131,7 +130,11 @@ try {
   })
   await page.waitForFunction(() => window.view.result?.root?.gramps_id === 'I1' && !window.view.loading)
   const main = page.locator('research-progress-overview main')
-  assert.match(await main.innerText(), /1 \/ 2\s+ancestor positions identified/)
+  await main.getByRole('button', {name: 'Legend', exact: true}).click()
+  const legend = main.getByRole('dialog', {name: 'Chart legend'})
+  await legend.getByRole('list', {name: 'Status legend'}).waitFor()
+  await legend.getByRole('button', {name: 'Close legend'}).click()
+  await legend.waitFor({state: 'hidden'})
   const chartCell = main.getByRole('region', {name: 'Ancestor chart'}).getByRole('button', {name: /Sam Parent\./})
   const branchCell = main.getByRole('navigation', {name: 'Path from root'}).getByRole('button', {name: /Sam Parent\./})
   assert.equal(await chartCell.getAttribute('aria-label'), await branchCell.getAttribute('aria-label'))
@@ -139,7 +142,22 @@ try {
   assert.equal(await branchCell.locator('.status-symbol').count(), 0)
   await branchCell.press('Enter')
   assert.equal(await chartCell.getAttribute('aria-pressed'), 'true')
+  await page.evaluate(async () => {
+    window.view.selected = undefined
+    const interrupted = window.view.restoreView()
+    window.view.selected = undefined
+    await interrupted
+    await window.view.updateComplete
+    await window.view.restoreView()
+    await window.view.updateComplete
+  })
+  await page.waitForFunction(() => window.view.renderRoot.activeElement?.id === 'selected-checklist')
   const detail = main.getByRole('region', {name: 'Vital record checklist'})
+  const desktop = page.viewportSize()
+  await page.setViewportSize({width: 390, height: 800})
+  assert.equal(await main.locator('.branch-scroll').evaluate(node => node.scrollWidth <= node.clientWidth), true)
+  await page.setViewportSize(desktop)
+  await detail.locator('.event-citations > summary').first().click()
   await detail.getByText('Synthetic register').waitFor()
   assert.match(await detail.innerText(), /Page 42/)
   await page.evaluate(() => {
@@ -155,25 +173,26 @@ try {
   await page.evaluate(() => { window.failEvidence = false })
   await main.getByRole('button', {name: /Parent not recorded\./}).first().click()
   await main.getByRole('button', {name: /Sam Parent\./}).first().click()
+  await detail.locator('.event-citations > summary').first().click()
   await detail.getByText('Synthetic register').waitFor()
   await page.evaluate(() => { window.failWrite = true })
-  await detail.getByRole('button', {name: 'Mark as done'}).click()
+  await detail.getByRole('button', {name: 'Mark person research done'}).click()
   await detail.getByRole('alert').getByText(/could not be saved/).waitFor()
   await page.evaluate(() => { window.failWrite = false })
-  await detail.getByRole('button', {name: 'Mark as done'}).click()
+  await detail.getByRole('button', {name: 'Mark person research done'}).click()
   await detail.getByRole('button', {name: /Reopen/}).waitFor()
   await detail.getByRole('button', {name: /Reopen/}).click()
-  await detail.getByRole('button', {name: 'Mark as done'}).waitFor()
+  await detail.getByRole('button', {name: 'Mark person research done'}).waitFor()
   await detail.getByRole('button', {name: 'Set as root'}).click()
   await page.waitForFunction(() => window.view.result?.root?.gramps_id === 'I2' && !window.view.loading)
   assert.equal(new URL(page.url()).searchParams.get('root'), 'I2')
   await page.goBack()
   await page.waitForFunction(() => window.view.result?.root?.gramps_id === 'I1' && !window.view.loading)
   await page.evaluate(() => { window.failChart = true })
-  await main.getByRole('button', {name: 'Refresh chart'}).click()
+  await page.evaluate(() => window.dispatchEvent(new Event('db:changed')))
   await main.getByRole('alert').getByText('The chart could not load. Try refreshing.').waitFor()
   await page.evaluate(() => { window.failChart = false })
-  await main.getByRole('button', {name: 'Load chart'}).click()
+  await page.evaluate(() => window.dispatchEvent(new Event('db:changed')))
   await page.waitForFunction(() => window.view.result?.root?.gramps_id === 'I1' && !window.view.loading)
   await main.getByRole('button', {name: /Parent not recorded\./}).first().click()
   const gap = main.getByRole('region', {name: 'Parent link'})
@@ -198,14 +217,19 @@ try {
   assert.equal(new URL(page.url()).searchParams.get('line'), '00')
   await main.getByRole('button', {name: 'Whole tree'}).click()
   assert.equal(new URL(page.url()).searchParams.get('line'), 'all')
-  await main.getByRole('button', {name: 'Refresh chart'}).click()
+  await page.evaluate(() => window.dispatchEvent(new Event('db:changed')))
   await page.waitForFunction(() => window.view.result && !window.view.loading)
   await main.getByRole('button', {name: /Gen\. 1\. Sam Parent/}).click()
   assert.match(await detail.innerText(), /visible records do not establish whether a death record applies/)
   await exerciseRecordVariants(page, main)
   await exerciseChartControls(page, main)
   await exerciseSessionChanges(page, main)
+  await exerciseResearchWorkflow(page, main)
   if (process.env.BROWSER_COVERAGE) {
+    await page.evaluate(async () => {
+      const {exerciseResearchContracts} = await import('/plugin.js')
+      await exerciseResearchContracts()
+    })
     const entries = await page.coverage.stopJSCoverage()
     const bundle = entries.find(entry => new URL(entry.url).pathname === '/plugin.js')
     assert.ok(bundle, 'Browser coverage must include the plugin bundle')

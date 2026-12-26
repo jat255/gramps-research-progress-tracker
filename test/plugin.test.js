@@ -1,7 +1,9 @@
+import {taskControl} from '../src/task-controls.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {register} from '../src/plugin.js'
 import {styles} from '../src/styles.js'
+import {exerciseOverviewScrolling, exerciseResearchPanelContract, exerciseTaskPriorityOptions} from './research-panel-cases.js'
 
 function textOf(value) {
   if (Array.isArray(value)) return value.map(textOf).join(' ')
@@ -21,7 +23,7 @@ test('registers the host view and its responsive styles', async () => {
   const {view, registration} = await makeView()
   assert.equal(registration.tag, 'research-progress-overview')
   assert.equal(registration.name, 'overview')
-  assert.equal(registration.title, 'Progress Tracking')
+  assert.equal(registration.title, 'Research Tracker')
   assert.match(styles.cssText, /@media/)
   assert.match(styles.cssText, /\.checklist/)
   assert.equal(view.constructor.styles, styles)
@@ -54,8 +56,7 @@ test('renders pedigree and checklist for a synthetic ancestor', async () => {
   view.result = {root, rows: [[rootSlot], [parentSlot, missingSlot]], checklists: new Map([['root', checklist], ['parent', checklist]])}
   view.selected = parentSlot
   let text = textOf(view.render())
-  assert.match(text, /Progress Tracking/)
-  assert.match(text, /ancestor positions identified/)
+  assert.match(text, /Research Tracker/)
   assert.match(text, /Sam Root/)
   assert.match(text, /Look for a birth record/)
   assert.match(text, /Set as root/)
@@ -234,7 +235,7 @@ function handlers(value, marker, found = []) {
   return found
 }
 
-test('view actions submit, change depth, navigate records, and toggle completion', async t => {
+test('view actions change depth, navigate records, and toggle completion', async t => {
   browserEnvironment(t)
   const {view} = await makeView()
   const root = {handle: 'root', gramps_id: 'I1'}
@@ -250,13 +251,10 @@ test('view actions submit, change depth, navigate records, and toggle completion
   view.selected = selected
   let restores = 0
   view.restoreView = async () => { restores++ }
-  let prevented = false
   let template = view.render()
-  handlers(template, '@submit=')[0]({preventDefault() { prevented = true }})
-  assert.equal(prevented, true)
   handlers(template, '@change=')[0]({target: {value: '5'}})
   assert.equal(window.location.searchParams.get('generations'), '5')
-  assert.equal(restores, 2)
+  assert.equal(restores, 1)
   let toggled
   view.toggleDone = person => { toggled = person }
   template = view.renderSelection()
@@ -264,7 +262,7 @@ test('view actions submit, change depth, navigate records, and toggle completion
   assert.equal(toggled, parent)
   let event
   view.dispatchEvent = value => { event = value }
-  handlers(view.link('person', {gramps_id: 'I 2'}, 'Open'), '@click=')[0]()
+  handlers(view.link('person', {gramps_id: 'I 2'}, 'Open'), '@click=')[0]({currentTarget: {}})
   assert.equal(event.detail.path, 'person/I%202')
   let selectedSlot
   view.select = async slot => { selectedSlot = slot }
@@ -389,7 +387,7 @@ test('shows named, completed, unavailable, and error states', async t => {
   view.evidenceProblem = true
   view.completionProblem = {handle: 'p'}
   let result = textOf(view.render())
-  for (const text of ['Alex Example Jr (1900)', 'Synthetic failure', 'Loading ancestors', 'marked done', 'Citation details could not load', 'research status could not be saved', 'excluded']) assert.match(result, new RegExp(text.replace(/[()]/g, '\\$&')))
+  for (const text of ['Alex Example Jr (1900)', 'Synthetic failure', 'Loading ancestors', 'Citation details could not load', 'research status could not be saved', 'excluded']) assert.match(result, new RegExp(text.replace(/[()]/g, '\\$&')))
   assert.match(result, /Done/)
   view.selected = {key: '1', state: 'review', child: person}
   assert.match(textOf(view.renderSelection()), /Review the available parent-family records/)
@@ -422,6 +420,14 @@ test('invokes chart controls, previews, root picker, and completed status action
   const template = view.render()
   handlers(template, '@click=').find(fn => fn.toString().includes("querySelector('grampsjs-form-select-object')"))()
   assert.equal(opened, 1)
+  let legend = false
+  view.renderRoot = {querySelector: () => ({showModal: () => { legend = true }})}
+  handlers(view.renderLegendControl(), '@click=')[0]()
+  assert.equal(legend, true)
+  handlers(template, '@click=').find(handler => handler.toString().includes("closest('dialog')"))({
+    currentTarget: {closest: () => ({close: () => { legend = false }})},
+  })
+  assert.equal(legend, false)
   for (const handler of handlers(template, '@scroll=')) handler()
   assert.equal(hidden, 2)
   const cell = view.cell(slot, 'overview')
@@ -498,7 +504,7 @@ test('renders empty, dense, and alternative record display states', async t => {
   view.appState = {apiGet() {}}
   view.loading = false
   view.problem = ''
-  assert.match(textOf(view.render()), /Load chart/)
+  assert.match(textOf(view.render()), /Root person/)
   const person = {handle: 'p', gramps_id: 'I1', primary_name: {suffix: 'III'}}
   const checklist = {items: [], cited: 0, applicable: 0, excluded: 0, band: 'Needs review'}
   view.result = {rows: Array.from({length: 7}, (_, i) => i === 0 ? [{key: '', person}] : []), checklists: new Map([['p', checklist]])}
@@ -658,4 +664,109 @@ test('handles completion after a chart is cleared and renders empty parent slots
   finish({data: []})
   await saving
   assert.equal(view.completionProblem, undefined)
+})
+
+test('renders and persists research workflow panels without changing factual scoring', async t => {
+  const {view} = await makeView()
+  await exerciseResearchPanelContract(view, assert, t)
+})
+
+test('reveals an overview selection in the branch pane', async () => {
+  const {view} = await makeView()
+  await exerciseOverviewScrolling(view, assert)
+})
+
+test('previews record links and suppresses navigation after a touch hold', async t => {
+  const {events} = browserEnvironment(t)
+  const {view} = await makeView()
+  if (!customElements.get('grampsjs-object-preview')) customElements.define('grampsjs-object-preview', class {})
+  view.addEventListener('nav', event => events.push(event))
+  const link = view.link('event', {gramps_id: 'E/1'}, 'Open event')
+  const handle = (name, event) => link.values[link.strings.findIndex(part => part.endsWith(`@${name}=`))](event)
+  let focusVisible = false
+  const button = {matches: () => focusVisible, isConnected: true, getBoundingClientRect: () => ({x: 10})}
+  const base = {currentTarget: button, pointerId: 1, clientX: 10, clientY: 10, isPrimary: true}
+  const mouse = {...base, pointerType: 'mouse'}
+  const touch = {...base, pointerType: 'touch'}
+  handle('pointerenter', touch)
+  handle('focus', mouse)
+  assert.equal(events.length, 0)
+  const registryGet = customElements.get
+  try {
+    customElements.get = () => undefined
+    handle('pointerenter', mouse)
+    assert.equal(events.length, 0)
+  } finally {
+    customElements.get = registryGet
+  }
+  handle('pointerenter', mouse)
+  assert.equal(events.at(-1).detail.grampsId, 'E/1')
+  handle('pointerleave', touch)
+  assert.equal(events.at(-1).type, 'object:preview-show')
+  handle('pointerleave', mouse)
+  focusVisible = true
+  handle('focus', mouse)
+  assert.equal(events.at(-1).type, 'object:preview-show')
+  handle('blur', mouse)
+  assert.equal(events.at(-1).type, 'object:preview-hide')
+
+  t.mock.timers.enable({apis: ['setTimeout']})
+  handle('pointerdown', {...touch, isPrimary: false})
+  handle('pointerdown', mouse)
+  handle('pointermove', touch)
+  handle('pointerdown', touch)
+  handle('pointermove', {...touch, clientX: 11})
+  handle('pointermove', {...touch, clientX: 30})
+  t.mock.timers.tick(500)
+  assert.equal(events.at(-1).type, 'object:preview-hide')
+
+  button.isConnected = false
+  handle('pointerdown', touch)
+  t.mock.timers.tick(500)
+  assert.equal(events.at(-1).type, 'object:preview-hide')
+  button.isConnected = true
+  handle('pointerdown', touch)
+  t.mock.timers.tick(500)
+  assert.equal(events.at(-1).detail.pinned, true)
+  let prevented = false
+  handle('contextmenu', {...touch, preventDefault: () => { prevented = true }})
+  assert.equal(prevented, true)
+  handle('pointerup', touch)
+  handle('click', {...touch, detail: 1})
+  assert.equal(events.at(-1).type, 'object:preview-show')
+  handle('click', {...touch, detail: 0})
+  assert.equal(events.at(-1).detail.path, 'event/E%2F1')
+})
+
+test('shows native task priorities and preserves custom values', () => exerciseTaskPriorityOptions(assert))
+
+test('uses native customizable selects when the browser supports them', t => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'CSS')
+  Object.defineProperty(globalThis, 'CSS', {configurable: true, value: {supports: () => true}})
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, 'CSS', descriptor)
+    else delete globalThis.CSS
+  })
+  exerciseTaskPriorityOptions(assert)
+  assert.match(textOf(taskControl('status', 'Open')), /selectedcontent/)
+})
+
+test('restoring a selected person focuses the checklist heading', async t => {
+  const {window} = browserEnvironment(t, '/plugin/research-progress/overview?root=I1&generations=1&selected=0')
+  const {view} = await makeView()
+  const root = {handle: 'root', gramps_id: 'I1'}
+  const slot = {key: '0', person: {handle: 'parent', gramps_id: 'I2'}}
+  view.active = true
+  view.rootId = 'I1'
+  view.depth = 1
+  view.appState = {apiGet: async () => ({data: []})}
+  view.result = {rows: [[{key: '', person: root}], [slot]]}
+  view.select = async value => { view.selected = value }
+  Object.defineProperty(view, "updateComplete", {value: Promise.resolve()})
+  let focused = false
+  view.renderRoot = {querySelector: selector => selector === '#selected-checklist' ? {focus: () => { focused = true }} : null}
+  await view.restoreView()
+  assert.equal(view.selected, slot)
+  assert.equal(focused, true)
+  assert.equal(window.location.searchParams.get('selected'), '0')
 })

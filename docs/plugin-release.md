@@ -1,6 +1,6 @@
-# Host a Progress Tracking mirror
+# Host a Research Progress Tracker for Gramps Web mirror
 
-To install from the public GitHub Pages mirror, follow the [install steps in the README](../README.md#install-the-progress-tracking-plugin).
+To install from the public GitHub Pages mirror, follow the [install steps in the README](../README.md#installing-the-plugin).
 
 A mirror is a folder of plugin files served over HTTP. Gramps Web reads `index.json` to list the available versions. Each version points to a directory with `manifest.json` and `plugin.js`.
 
@@ -25,7 +25,7 @@ Replace the zeros in this example with the release's revision and checksum.
     {
       "id": "local/gramps-research-progress",
       "key": "research-progress",
-      "name": "Progress Tracking",
+      "name": "Research Progress Tracker for Gramps Web",
       "description": "Find gaps in the vital records and evidence for your ancestors.",
       "versions": [
         {
@@ -142,11 +142,11 @@ The CSP hash allows the inline script that registers the service worker in Gramp
 
 ## Check installation and updates
 
-1. [Install the plugin as Tree Owner](../README.md#install-the-progress-tracking-plugin) using the mirror you're testing. Gramps Web turns on **Load** for the owner in the browser used to install it.
-2. Open Progress Tracking and follow its links to a person, event, family, and citation. Try the same tree as a guest. Check that a guest gets the visible-person message for a restricted lookup.
+1. [Install the plugin as Tree Owner](../README.md#installing-the-plugin) using the mirror you're testing. Gramps Web turns on **Load** for the owner in the browser used to install it.
+2. Open Research Progress Tracker for Gramps Web and follow its links to a person, event, family, and citation. Try the same tree as a guest. Check that a guest gets the visible-person message for a restricted lookup.
 3. Check the browser console for CSP errors. Check cache headers on authenticated requests.
 4. Add a newer version to the mirror. In **Settings → Plugins**, click **Update**. The owner who runs the update can keep consent. Guests must turn on **Load** again for the new version.
-5. As guest, turn off **Load** and reload. Progress Tracking should disappear from the available views.
+5. As guest, turn off **Load** and reload. Research Progress Tracker for Gramps Web should disappear from the available views.
 
 Use a clean browser profile to check a missing bundle. If the browser already has a verified copy in its cache, the plugin can still load while the mirror is down. Gramps Web should refuse a bundle whose contents do not match the checksum.
 
