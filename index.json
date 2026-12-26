@@ -7,6 +7,13 @@
       "description": "Find gaps in the vital records and evidence for your ancestors.",
       "versions": [
         {
+          "version": "0.2.2",
+          "pluginApi": "1.0",
+          "sha": "dbeab9a7c7552a2f9b033455885898df05b6136a",
+          "sha256": "8777c864c07fba6c8ec7caf9698014c01e004cbd8461c444a269da7906c00551",
+          "notes": "The pedigree overview now loads progressively. The charts will appear as soon as ancestors and family links are loaded, then the boxes are colored in once the vital records and citations finish loading\n"
+        },
+        {
           "version": "0.2.1",
           "pluginApi": "1.0",
           "sha": "b9b5fed06bd0ec9cb6fd505a9ddf59083c4e410f",
