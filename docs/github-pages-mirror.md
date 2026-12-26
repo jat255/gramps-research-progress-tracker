@@ -21,10 +21,17 @@ configuration and the install, update, and rollback checks.
 
 ## Publish a release
 
-Bump the version in `manifest.json`, then publish a GitHub Release using a tag
-such as `v0.1.2` on a commit that includes the
-[publishing workflow](../.github/workflows/publish-plugin.yml). Use a tag that
-matches the manifest version and publish it as a full release.
+1. Bump the version in `manifest.json`.
+2. Generate Markdown release notes from the changes since the previous stable
+   release. Focus on what users will notice in Gramps Web.
+3. Send the draft notes to Josh for approval and wait for his explicit approval
+   before publishing.
+4. Publish a full GitHub Release with the approved notes as its description.
+   Use a tag such as `v0.1.2` that matches the manifest version and points to a
+   commit with the [publishing workflow](../.github/workflows/publish-plugin.yml).
+
+Gramps Web displays the approved notes in Settings → Plugins when the update
+is available.
 
 The workflow tests and builds the tagged commit, adds `manifest.json` and
 `plugin.js` under the plugin ID and full source commit SHA, and updates the

@@ -19,7 +19,7 @@ async function collect(apiGet, type, handles, seen, records, profile) {
   }
 }
 
-export async function loadResearch(apiGet, rootId, depth, {allowLivingEstimate = false} = {}) {
+export async function loadResearch(apiGet, rootId, depth, {allowLivingEstimate = false, onPedigree} = {}) {
   const [root] = await list(apiGet, 'people', {gramps_id: rootId, profile: 'self'}, {allowNotFound: true})
   if (!root) return null
 
@@ -42,6 +42,8 @@ export async function loadResearch(apiGet, rootId, depth, {allowLivingEstimate =
     await collect(apiGet, 'people', next[generation + 1].map(slot => slot.pendingHandle), seenPeople, people, 'self')
     rows = buildPedigree(root, generation + 1, people, families)
   }
+
+  onPedigree?.({root, rows, families})
 
   const eventRefs = [
     ...[...people.values()].flatMap(person => (person.event_ref_list ?? []).filter(ref => ref.role === 'Primary' || !ref.role)),

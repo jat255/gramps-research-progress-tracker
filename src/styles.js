@@ -112,7 +112,7 @@ export const styles = css`
     outline-offset: 0;
     z-index: 1;
   }
-  [data-band='Beyond known parents'] {
+  [data-band='Beyond known parents'], [data-band='Vitals unassessed'] {
     --status-bg: var(--research-tile);
     --status-ink: var(--research-ink);
   }

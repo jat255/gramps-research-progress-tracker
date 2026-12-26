@@ -623,9 +623,12 @@ test('does not restore an obsolete URL after a chart load', async t => {
   const {window} = browserEnvironment(t)
   const {view} = await makeView()
   view.active = true
-  view.appState = {apiGet() {}, settings: {}}
-  view.load = async () => { window.location = new URL('/elsewhere', window.location); return true }
-  await view.restoreView()
+  let release
+  view.appState = {apiGet: () => new Promise(resolve => { release = resolve })}
+  const restoring = view.restoreView()
+  window.location = new URL('/elsewhere', window.location)
+  release({data: [{handle: 'root', gramps_id: 'I1'}]})
+  await restoring
   assert.equal(window.location.pathname, '/elsewhere')
   assert.equal(view.result, undefined)
 })
@@ -642,9 +645,40 @@ test('ignores replaced requests after loading and after an error', async t => {
     : {data: [{handle: 'p', gramps_id: 'I1', event_ref_list: [{ref: 'birth'}]}]}}
   const loading = view.load()
   while (!release) await Promise.resolve()
+  const pedigree = view.result
+  assert.equal(pedigree.root.gramps_id, 'I1')
+  assert.equal(pedigree.checklists, undefined)
   view.request = Symbol('newer')
   release({data: []})
   assert.equal(await loading, false)
+  assert.equal(view.result, pedigree)
+  release = undefined
+  const evidenceFailure = view.load()
+  while (!release) await Promise.resolve()
+  release({error: 'unavailable'})
+  assert.equal(await evidenceFailure, false)
+  assert.equal(view.result.root.gramps_id, 'I1')
+  assert.equal(view.result.checklists, undefined)
+  assert.match(view.problem, /Vital records and citations could not load/)
+  release = undefined
+  const successful = view.load()
+  while (!release) await Promise.resolve()
+  const [slot] = view.result.rows[0]
+  await view.select(slot)
+  const pending = textOf(view.render())
+  assert.match(pending, /Loading vital records and citations/)
+  assert.match(pending, /Vitals unassessed/)
+  assert.doesNotMatch(pending, /Refresh citations/)
+  release({data: []})
+  assert.equal(await successful, true)
+  assert.equal(view.selected, slot)
+  assert.match(textOf(view.renderSelection()), /Refresh citations/)
+  let releaseRoot
+  view.appState = {apiGet: () => new Promise(resolve => { releaseRoot = resolve })}
+  const replacedPedigree = view.load()
+  view.request = Symbol('newer')
+  releaseRoot({data: [{handle: 'p', gramps_id: 'I1'}]})
+  assert.equal(await replacedPedigree, false)
   assert.equal(view.result, undefined)
   let fail
   view.appState = {apiGet: () => new Promise((_, reject) => { fail = reject })}

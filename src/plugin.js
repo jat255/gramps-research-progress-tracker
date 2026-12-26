@@ -18,6 +18,7 @@ const depths = Array.from({length: 15}, (_, index) => index + 1)
 const detailedDepth = 7
 const membersPerPage = 8
 const beyondKnown = 'Beyond known parents'
+const unassessed = 'Vitals unassessed'
 const gapNames = {missing: 'Parent not recorded', unavailable: 'Details unavailable', review: 'Parent link needs review'}
 const itemStates = {
   missing: {label: 'Missing', icon: mdiCloseCircleOutline},
@@ -319,10 +320,15 @@ class ResearchProgress extends LitElement {
       this.rootId = rootId
       this.depth = view.depth
       if (this.rootPerson?.gramps_id !== rootId) this.rootPerson = undefined
-      if (!await this.load()) return
-      if (!viewUrl() || window.location.href !== url.href || !this.active) return
+      await this.load(() => {
+        if (window.location.href === url.href && this.active) this.applyView(view)
+      })
+      return
     }
+    this.applyView(view)
+  }
 
+  applyView(view) {
     const {rows} = this.result
     const deep = view.depth > detailedDepth
     const defaultLine = deep ? 'all' : rows[Math.min(2, rows.length - 1)].find(slot => slot.person)?.key ?? ''
@@ -347,9 +353,9 @@ class ResearchProgress extends LitElement {
       }
       else {
         this.selected = undefined
-      this.claimPanel = undefined
-      this.actionPanel = undefined
-      this.personTasksPanel = undefined
+        this.claimPanel = undefined
+        this.actionPanel = undefined
+        this.personTasksPanel = undefined
         this.evidence = undefined
         this.spouses = undefined
       }
@@ -357,7 +363,7 @@ class ResearchProgress extends LitElement {
     this.writeView({}, {replace: true})
   }
 
-  async load() {
+  async load(onPedigree) {
     this.hidePersonPreview()
     const request = Symbol()
     this.request = request
@@ -373,14 +379,30 @@ class ResearchProgress extends LitElement {
       const result = await loadResearch(path => {
         if (this.request !== request) throw new Error('The chart request was replaced.')
         return apiGet(path)
-      }, this.rootId, this.depth, {allowLivingEstimate: this.appState.permissions?.canViewPrivate})
+      }, this.rootId, this.depth, {
+        allowLivingEstimate: this.appState.permissions?.canViewPrivate,
+        onPedigree: pedigree => {
+          if (this.request !== request) return
+          this.result = pedigree
+          this.rootPerson = pedigree.root
+          onPedigree?.()
+        },
+      })
       if (this.request !== request) return false
+      if (!viewUrl()) {
+        this.result = undefined
+        this.selected = undefined
+        return false
+      }
       this.result = result
       this.rootPerson = result?.root
       if (!result) this.problem = 'No visible person matches that Gramps ID.'
+      if (this.selected?.person) void this.loadSelection(this.selected, this.selectionRequest)
       return Boolean(result)
     } catch {
-      if (this.request === request) this.problem = 'The chart could not load. Try refreshing.'
+      if (this.request === request) this.problem = this.result
+        ? 'Vital records and citations could not load. Try refreshing.'
+        : 'The chart could not load. Try refreshing.'
     } finally {
       if (this.request === request) this.loading = false
     }
@@ -438,7 +460,10 @@ class ResearchProgress extends LitElement {
     this.evidence = undefined
     this.spouses = undefined
     this.evidenceProblem = false
-    if (!slot.person) return
+    if (slot.person && this.result?.checklists) await this.loadSelection(slot, selectionRequest)
+  }
+
+  async loadSelection(slot, selectionRequest) {
     const {items} = this.result.checklists.get(slot.person.handle)
     const reviews = this.reviewStatuses
     const app = this.appState
@@ -628,7 +653,8 @@ class ResearchProgress extends LitElement {
           </header>
           ${this.renderLegend(this.depth > detailedDepth)}
         </dialog>` : nothing}
-        ${this.loading ? html`<p role="status">Loading ancestors…</p>` : nothing}
+        ${this.loading ? html`<p role="status">${this.result && !this.result.checklists
+          ? 'Loading vital records and citations…' : 'Loading ancestors…'}</p>` : nothing}
         ${this.problem ? html`<p role="alert">${this.problem}</p>` : nothing}
         ${this.result ? this.renderChart() : nothing}
         ${this.selected ? this.renderSelection() : nothing}
@@ -701,7 +727,7 @@ class ResearchProgress extends LitElement {
 
   band(slot) {
     if (!slot.person) return 'Unresolved parent'
-    return isResearchDone(slot.person) ? 'Done' : this.result.checklists.get(slot.person.handle).band
+    return isResearchDone(slot.person) ? 'Done' : this.result.checklists?.get(slot.person.handle)?.band ?? unassessed
   }
 
   summarize(row, generation) {
@@ -755,7 +781,7 @@ class ResearchProgress extends LitElement {
                     <button type="button" class="deep-segment" aria-pressed=${Boolean(active)}
                       aria-label=${`Gen. ${generation}. ${description}`} title=${description}
                       @click=${() => this.chooseSegment(generation, segment)}>
-                      ${Object.keys(bandSymbols).map(band => segment.counts.get(band) ? html`
+                      ${[...Object.keys(bandSymbols), unassessed].map(band => segment.counts.get(band) ? html`
                         <span data-band=${band} style=${`flex-grow:${segment.counts.get(band)}`}></span>
                       ` : nothing)}
                       ${segment.size > segment.members.length ? html`
@@ -869,12 +895,12 @@ class ResearchProgress extends LitElement {
   }
 
   cell(slot, layout, {column, span = 1, branchTone} = {}) {
-    const checklist = this.result.checklists.get(slot.person?.handle)
+    const checklist = this.result.checklists?.get(slot.person?.handle)
     const name = slot.person ? personName(slot.person) : slot.reason || gapNames[slot.state]
     const done = isResearchDone(slot.person)
     const description = checklist
       ? [done && 'Done', checklist.band, checklist.needsReview && checklist.band !== 'Needs review' && 'Needs review'].filter(Boolean).join(' · ')
-      : slot.child ? `For ${personName(slot.child)}` : ''
+      : slot.person ? this.band(slot) : slot.child ? `For ${personName(slot.child)}` : ''
     const band = this.band(slot)
     const grampsId = slot.person?.gramps_id
     const previews = grampsId && customElements.get('grampsjs-object-preview')
@@ -920,8 +946,8 @@ class ResearchProgress extends LitElement {
         ${this.link('person', child, 'Open child in Gramps')}
         ${this.link('family', family, 'Open family in Gramps')}
       </section>`
-    const checklist = this.result.checklists.get(person.handle)
-    const recommended = nextStepItem(checklist)
+    const checklist = this.result.checklists?.get(person.handle)
+    const recommended = checklist && nextStepItem(checklist)
     const step = nextStep(recommended, this.spouses)
     const fact = recommended?.label.toLowerCase()
     const residences = this.residenceEvents(person)
@@ -930,7 +956,7 @@ class ResearchProgress extends LitElement {
         <div class="detail-heading">
           <h2 id="selected-checklist" tabindex="-1">${personName(person)}</h2>
           ${this.link('person', person, 'Open person in Gramps')}
-          <div class="detail-actions">
+          ${checklist ? html`<div class="detail-actions">
             <button type="button" class="detail-action icon-action" ?disabled=${Boolean(this.citationRefresh)}
               @click=${this.refreshCitations}><grampsjs-icon .path=${mdiRefresh} color="currentColor" aria-hidden="true"></grampsjs-icon>${this.citationRefresh ? 'Refreshing citations…' : 'Refresh citations'}</button>
             ${key && person.gramps_id && person.gramps_id !== this.rootId
@@ -943,8 +969,9 @@ class ResearchProgress extends LitElement {
                 ${isResearchDone(person) ? 'Person research done · Reopen' : 'Mark person research done'}
               </button>
             ` : isResearchDone(person) ? html`<span class="done-label">✓ Person research done</span>` : nothing}
-          </div>
+          </div>` : nothing}
         </div>
+        ${checklist ? html`
         ${this.citationRefreshProblem ? html`<p role="alert">Citations could not be refreshed. Try again.</p>` : nothing}
         ${this.completionProblem?.handle === person.handle
           ? html`<p role="alert">The research status could not be saved. Try again.</p>` : nothing}
@@ -991,7 +1018,7 @@ class ResearchProgress extends LitElement {
           ${this.renderPersonTasks(person)}
         </div>
         ${this.renderTaskDialog(person)}
-        ${this.renderClaimReviewDialog()}
+        ${this.renderClaimReviewDialog()}` : nothing}
       </section>
     `
   }

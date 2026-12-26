@@ -37,6 +37,7 @@ jobs:
       - name: Update the mirror
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_NOTES: ${{ github.event.release.body }}
         run: node scripts/publish-mirror.js mirror "$GITHUB_REPOSITORY" "$RELEASE_TAG" "$(git rev-parse HEAD)"
       - name: Push the artifacts
         working-directory: mirror

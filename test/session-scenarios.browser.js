@@ -340,12 +340,33 @@ export async function exerciseSessionChanges(page, main) {
     window.dispatchEvent(new CustomEvent('db:changed'))
     checks.offRouteRoot = new URL(location.href).searchParams.get('root')
 
+    // A replacement can arrive before the root request publishes its pedigree.
+    let finishRoot
+    history.replaceState(null, '', chart + '?root=I1&generations=1')
+    const rootRequest = () => new Promise(resolve => { finishRoot = resolve })
+    view.appState = {...app, apiGet: rootRequest}
+    const replacedRoot = view.load()
+    view.request = Symbol('replacement')
+    finishRoot({data: [{handle: 'root', gramps_id: 'I1'}]})
+    checks.stalePedigree = await replacedRoot || Boolean(view.result)
+
+    // Leave before any chart is available and discard the pending URL selection.
+    const latePedigree = view.restoreView()
+    history.replaceState(null, '', '/person/I1')
+    finishRoot({data: [{handle: 'root', gramps_id: 'I1'}]})
+    await latePedigree
+    checks.offRoutePedigree = view.result
+
     // Stop an old load while its last API call is pending.
     history.replaceState(null, '', chart + '?root=I1&generations=1')
+    view.appState = {...app, apiGet: path => path.startsWith('/api/events/')
+      ? new Promise(resolve => { finishEvents = resolve })
+      : apiGet(path)}
     finishEvents = undefined
     const loading = view.load()
     await waitForRequest(() => finishEvents, 'replacement event batch')
     view.request = Symbol('replacement')
+    view.result = undefined
     finishEvents({data: []})
     checks.staleResult = await loading
 
@@ -425,7 +446,8 @@ export async function exerciseSessionChanges(page, main) {
   })
   assert.deepEqual(outcomes, {
     offRouteChart: 'D1', staleRequest: false, detachedResult: undefined, obsoleteUrl: '/person/I1', obsoleteSelection: undefined,
-    offRouteRoot: null, staleResult: false, revisions: ['"1"', '"2"'], alreadyDoneWrites: 2,
+    offRouteRoot: null, stalePedigree: false, offRoutePedigree: undefined,
+    staleResult: false, revisions: ['"1"', '"2"'], alreadyDoneWrites: 2,
     missingRevision: 'root', concurrentWrites: [1, 1], oldTreeWrite: undefined, oldTreeError: undefined, touchPreview: undefined,
     otherAnchorIgnored: true, emptySlot: true,
   })

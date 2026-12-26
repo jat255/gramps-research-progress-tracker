@@ -53,6 +53,7 @@ try {
       citations: [{handle: 'citation', source_handle: 'source', page: 'Private locator', media_list: [{ref: 'media'}]}],
     }
     window.releaseEvidence = null
+    window.releaseCitations = null
     const api = role => async path => {
       const url = new URL(path, location.origin)
       const kind = url.pathname.split('/')[2]
@@ -61,6 +62,9 @@ try {
       }
       const handles = url.searchParams.get('handles')?.split(',')
       const values = (records[kind] ?? []).filter(record => handles ? handles.includes(record.handle) : record.gramps_id === url.searchParams.get('gramps_id'))
+      if (kind === 'citations' && role === 'owner') {
+        return new Promise(resolve => { window.releaseCitations = () => resolve({data: values}) })
+      }
       return {data: role === 'guest' && kind === 'people' ? values.filter(person => person.handle !== 'private') : values}
     }
     window.view = document.querySelector('research-progress-overview')
@@ -68,7 +72,20 @@ try {
     window.view.appState = window.makeState('owner')
     window.view.active = true
   })
+  await page.waitForFunction(() => window.releaseCitations !== null)
+  const chart = page.getByRole('region', {name: 'Ancestor chart'})
+  await chart.getByRole('button', {name: /Private Ancestor.*Vitals unassessed/}).waitFor()
+  await page.getByRole('status').getByText('Loading vital records and citations…').waitFor()
+  await page.evaluate(() => { window.view.branchKey = '' })
+  await chart.getByRole('button', {name: 'I2', exact: true, pressed: true}).waitFor()
+  await chart.getByRole('button', {name: /^Public Root\./}).click()
+  await page.getByRole('region', {name: 'Vital record checklist'}).getByRole('heading', {name: 'Public Root'}).waitFor()
+  await chart.getByRole('button', {name: /^Private Ancestor\./}).click()
+  assert.equal(await page.locator('.checklist').count(), 0)
+  await page.evaluate(() => window.releaseCitations())
   await page.waitForFunction(() => window.releaseEvidence !== null)
+  await page.locator('.checklist').waitFor()
+  assert.equal(await chart.getByRole('button', {name: /Private Ancestor.*Vitals unassessed/}).count(), 0)
   assert.match(await page.locator('research-progress-overview main').innerText(), /Private Ancestor/)
   await page.evaluate(async () => {
     window.view.active = false
@@ -108,12 +125,14 @@ try {
       child = ancestor
     }
     window.failChart = false
+    window.failVitals = false
     window.failWrite = false
     window.failEvidence = false
     const apiGet = async path => {
       const url = new URL(path, location.origin)
       const [, , kind, id] = url.pathname.split('/')
       if (window.failChart && kind === 'families') return {error: 'Unavailable'}
+      if (window.failVitals && kind === 'events') return {error: 'Unavailable'}
       if (window.failEvidence && kind === 'sources') return {error: 'Unavailable'}
       if (kind === 'people' && id) return {data: structuredClone(records.people.find(person => person.handle === id)), etag: '"1"'}
       const handles = url.searchParams.get('handles')?.split(',')
@@ -198,6 +217,13 @@ try {
   assert.equal(new URL(page.url()).searchParams.get('root'), 'I2')
   await page.goBack()
   await page.waitForFunction(() => window.view.result?.root?.gramps_id === 'I1' && !window.view.loading)
+  await page.evaluate(() => {
+    window.failVitals = true
+    window.dispatchEvent(new Event('db:changed'))
+  })
+  await main.getByRole('alert').getByText('Vital records and citations could not load. Try refreshing.').waitFor()
+  await main.getByRole('region', {name: 'Ancestor chart'}).getByRole('button', {name: /^Sam Parent.*Vitals unassessed/}).waitFor()
+  await page.evaluate(() => { window.failVitals = false })
   await page.evaluate(() => { window.failChart = true })
   await page.evaluate(() => window.dispatchEvent(new Event('db:changed')))
   await main.getByRole('alert').getByText('The chart could not load. Try refreshing.').waitFor()

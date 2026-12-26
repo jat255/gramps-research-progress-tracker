@@ -5,6 +5,7 @@ import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 
 const [mirror, id, tag, sha] = process.argv.slice(2)
+const notes = process.env.RELEASE_NOTES
 const stableVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 if (!mirror || !/^[\w-]+\/[\w-][\w.-]*$/.test(id ?? '') || !/^[a-f0-9]{40}$/.test(sha ?? '')) {
   throw new Error('Usage: node scripts/publish-mirror.js <mirror> <owner/repo> <tag> <commit SHA>')
@@ -25,6 +26,7 @@ if (!plugin || plugin.key !== key) {
   throw new Error(`Mirror is missing the existing plugin entry for ${id} with key ${key}`)
 }
 const published = plugin.versions.find(entry => entry.version === version || entry.sha === sha)
+let release = published
 const releasePath = join(mirror, id, sha)
 const manifestPath = join(releasePath, 'manifest.json')
 const bundlePath = join(releasePath, 'plugin.js')
@@ -34,7 +36,6 @@ if (published) {
       !readFileSync(bundlePath).equals(bundle)) {
     throw new Error(`Refusing to replace published version ${published.version} or revision ${published.sha}`)
   }
-  console.log(`${tag} is already in the mirror`)
 } else {
   if (existsSync(releasePath)) {
     throw new Error(`Refusing to replace an existing release directory at ${releasePath}`)
@@ -43,10 +44,18 @@ if (published) {
   writeFileSync(manifestPath, manifestBytes)
   writeFileSync(bundlePath, bundle)
 
-  plugin.versions.push({version, pluginApi, sha, sha256})
+  release = {version, pluginApi, sha, sha256}
+  plugin.versions.push(release)
   plugin.versions.sort((left, right) => right.version.localeCompare(left.version, 'en', {numeric: true}))
   if (plugin.versions[0].sha === sha) {
     Object.assign(plugin, {name, description})
   }
+}
+
+const notesChanged = notes?.trim() && notes !== release.notes
+if (notesChanged) release.notes = notes
+if (!published || notesChanged) {
   writeFileSync(indexPath, JSON.stringify(index, null, 2) + '\n')
+} else {
+  console.log(`${tag} is already in the mirror`)
 }
