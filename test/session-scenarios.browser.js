@@ -87,14 +87,29 @@ export async function exerciseRecordVariants(page, main) {
   }
   const holdResult = await citationButton.evaluate(async button => {
     const touch = {pointerId: 1, pointerType: 'touch', isPrimary: true}
+    button.dispatchEvent(new PointerEvent('pointerenter', touch))
+    button.dispatchEvent(new PointerEvent('pointerleave', touch))
+    button.dispatchEvent(new MouseEvent('contextmenu', {cancelable: true}))
+    Object.defineProperty(button, 'isConnected', {value: false, configurable: true})
+    button.dispatchEvent(new PointerEvent('pointerdown', touch))
+    await new Promise(resolve => setTimeout(resolve, 520))
+    delete button.isConnected
+    button.dispatchEvent(new PointerEvent('pointerenter', {pointerType: 'mouse'}))
+    button.dispatchEvent(new PointerEvent('pointerleave', {pointerType: 'mouse'}))
+    button.focus({focusVisible: true})
+    button.dispatchEvent(new PointerEvent('pointerdown', {...touch, isPrimary: false}))
+    button.dispatchEvent(new PointerEvent('pointerdown', touch))
+    button.dispatchEvent(new PointerEvent('pointermove', {...touch, clientX: 20}))
     const preview = new Promise(resolve => window.addEventListener('object:preview-show', resolve, {once: true}))
     button.dispatchEvent(new PointerEvent('pointerdown', touch))
+    const menu = new MouseEvent('contextmenu', {cancelable: true})
+    button.dispatchEvent(menu)
     const {detail} = await preview
     button.dispatchEvent(new PointerEvent('pointerup', touch))
     button.dispatchEvent(new MouseEvent('click', {detail: 1, bubbles: true}))
-    return {pinned: detail.pinned, nav: window.navPath}
+    return {pinned: detail.pinned, nav: window.navPath, suppressedMenu: menu.defaultPrevented}
   })
-  assert.deepEqual(holdResult, {pinned: true, nav: null})
+  assert.deepEqual(holdResult, {pinned: true, nav: null, suppressedMenu: true})
   await page.evaluate(() => { window.navPath = null })
   for (const [label, path] of [
     ['Open event in Gramps', 'event/E1'],

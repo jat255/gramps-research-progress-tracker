@@ -1,4 +1,4 @@
-import {claimReviewTarget, describeReviewChanges, loadClaimReview, saveClaimReview} from '../src/api.js'
+import {claimReviewTarget, describeReviewChanges, loadAttachedClaimReview, loadClaimReview, loadReviewNotes, saveClaimReview, standaloneReviewText} from '../src/api.js'
 
 export function claimReviewCases(test, assert) {
   test('explains removed evidence by its saved citation ID', async () => {
@@ -7,6 +7,75 @@ export function claimReviewCases(test, assert) {
     const current = await claimReviewTarget({...event, citation_list: []})
     assert.deepEqual(describeReviewChanges({basis: target.basis, ids: {removed: 'C1234'}}, current),
       ['Citation C1234 is no longer linked to the event.'])
+  })
+
+  test('describes changed, added, and removed records in a review snapshot', () => {
+    const snapshot = {ids: {removed: "removed", "source-revised": "source-revised", "source-hidden": "source-hidden", citation: "citation"}, basis: [
+      ['birth', 'Birth', '1900', 'old-place', [
+        ['citation', 1, 'source', 1, true, ['old-media']],
+        ['source-revised', 1, 'same-source', 1, true, []],
+        ['source-hidden', 1, 'hidden-source', 1, true, []],
+      ]],
+      ['removed', 'Birth', '', '', []],
+    ]}
+    const current = {ids: {added: "added", "new-citation": "new-citation"}, basis: [
+      ['birth', 'Baptism', '1901', 'new-place', [
+        ['citation', 2, 'new-source', 1, true, ['new-media']],
+        ['source-revised', 1, 'same-source', 2, true, []],
+        ['source-hidden', 1, 'hidden-source', 1, false, []],
+        ['new-citation', 1, '', 0, false, []],
+      ]],
+      ['added', 'Birth', '', '', []],
+    ]}
+    const changes = describeReviewChanges(snapshot, current)
+    assert.equal(changes.length, 11)
+    for (const expected of [
+      'type changed', 'date changed', 'place changed', 'different media attachments',
+      'record changed', 'new-citation was added', 'removed is no longer part', 'added was added',
+    ]) assert.ok(changes.some(change => change.includes(expected)))
+  })
+
+  test('validates imported review notes and detects conflicting imports', async () => {
+    const event = {handle: 'birth', type: 'Birth'}
+    const target = await claimReviewTarget(event)
+    let note
+    const missing = {error: true, errorDetail: {status: 404}}
+    const apiGet = async path => path.startsWith('/api/events/') ? {data: event, etag: '"1"'} :
+      note ? {data: note, etag: '"1"'} : missing
+    const app = {apiGet, apiPost: async (_, value) => { note = value; return {} }}
+    await saveClaimReview(app, target, {outcome: 'verified', conclusion: 'Matches'}, null, () => true)
+    const original = note
+    const saved = await loadClaimReview(apiGet, target)
+    for (const string of ['Plain text', original.text.string.replace('"version":1', '"version":2')]) {
+      note = {...original, text: {...original.text, string}}
+      await assert.rejects(loadClaimReview(apiGet, target), /unsupported format/)
+    }
+    note = {...original, text: {...original.text, tags: undefined}}
+    await assert.rejects(loadClaimReview(apiGet, target), /not a review of the selected claim/)
+    note = undefined
+    await assert.rejects(saveClaimReview(app, target, {outcome: 'verified'}, saved, () => true), /no longer available/)
+    const imported = {...original, handle: 'import-1'}
+    const attachments = new Map([[imported.handle, imported]])
+    assert.equal((await loadAttachedClaimReview(apiGet, target, attachments)).remapped, true)
+    attachments.set('import-2', {...imported, handle: 'import-2'})
+    await assert.rejects(loadAttachedClaimReview(apiGet, target, attachments), /Multiple imported assessments/)
+    const text = await standaloneReviewText(target, {outcome: 'verified', conclusion: 'Matches'}, {}, 'old-fingerprint')
+    assert.equal(text.string.includes('"snapshot"'), false)
+    assert.deepEqual(describeReviewChanges(null, target), [])
+  })
+
+  test('reads records without backlinks and ignores a review save after session expiry', async () => {
+    const event = {handle: 'birth', type: 'Birth'}
+    const target = await claimReviewTarget(event)
+    const get = async () => ({data: event, etag: '"1"'})
+    assert.equal((await loadReviewNotes(get, target.endpoint)).size, 0)
+    let checks = 0
+    const app = {
+      apiGet: async path => path.startsWith('/api/notes/') ? {errorDetail: {status: 404}} : get(),
+      apiPost: async () => { throw new Error('The expired session must not write') },
+    }
+    const result = await saveClaimReview(app, target, {outcome: 'verified', conclusion: 'Matches'}, null, () => ++checks < 3)
+    assert.equal(result, undefined)
   })
 
   test('claim review identity separates events and unifies a shared marriage', async () => {
@@ -52,6 +121,7 @@ export function claimReviewCases(test, assert) {
     const apiGet = async path => {
       if (path.startsWith('/api/citations/')) return {data: [{handle: 'c1', source_handle: 's1', change: 2, media_list: [{ref: 'm1'}]}]}
       if (path.startsWith('/api/sources/')) return {data: source ? [source] : []}
+      if (path === '/api/users/-/') return {data: {}}
       if (path.startsWith('/api/notes/')) return note
         ? {data: note, etag: '"note:gzip"'} : {error: true, errorDetail: {status: 404}}
       if (error) return {error: true}

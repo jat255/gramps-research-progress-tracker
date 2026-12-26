@@ -133,7 +133,7 @@ try {
   await main.getByRole('button', {name: 'Legend', exact: true}).click()
   const legend = main.getByRole('dialog', {name: 'Chart legend'})
   await legend.getByRole('list', {name: 'Status legend'}).waitFor()
-  await legend.press('Escape')
+  await legend.getByRole('button', {name: 'Close legend'}).click()
   await legend.waitFor({state: 'hidden'})
   const chartCell = main.getByRole('region', {name: 'Ancestor chart'}).getByRole('button', {name: /Sam Parent\./})
   const branchCell = main.getByRole('navigation', {name: 'Path from root'}).getByRole('button', {name: /Sam Parent\./})
@@ -142,6 +142,16 @@ try {
   assert.equal(await branchCell.locator('.status-symbol').count(), 0)
   await branchCell.press('Enter')
   assert.equal(await chartCell.getAttribute('aria-pressed'), 'true')
+  await page.evaluate(async () => {
+    window.view.selected = undefined
+    const interrupted = window.view.restoreView()
+    window.view.selected = undefined
+    await interrupted
+    await window.view.updateComplete
+    await window.view.restoreView()
+    await window.view.updateComplete
+  })
+  await page.waitForFunction(() => window.view.renderRoot.activeElement?.id === 'selected-checklist')
   const detail = main.getByRole('region', {name: 'Vital record checklist'})
   const desktop = page.viewportSize()
   await page.setViewportSize({width: 390, height: 800})

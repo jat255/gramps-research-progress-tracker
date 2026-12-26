@@ -13,6 +13,8 @@ export function researchActionCases(test, assert) {
       ],
     })
     const pageOne = Array.from({length: 99}, (_, index) => ({handle: String(index), private: true}))
+    pageOne[0] = make('default-status', ['person-task', 'person', 'default'])
+    pageOne[0].attribute_list = pageOne[0].attribute_list.filter(({type}) => type !== 'Status')
     pageOne.push(make('event', ['event-task', 'person', 'event', 'one']))
     const pageTwo = [
       make('general', ['person-task', 'person', 'two']),
@@ -28,7 +30,7 @@ export function researchActionCases(test, assert) {
     })
     assert.deepEqual(pages, [1, 2])
     assert.deepEqual(entries.map(({title, status, priority}) => [title, status, priority]), [
-      ['event', 'Blocked', '5'], ['general', 'Blocked', '5'],
+      ['default-status', 'Open', '5'], ['event', 'Blocked', '5'], ['general', 'Blocked', '5'],
     ])
   })
 
@@ -130,6 +132,89 @@ export function researchActionCases(test, assert) {
     assert.equal(source.attribute_list.some(({type}) => type === 'Priority'), false)
     await assert.rejects(loadResearchAction(async () => ({data: {...source, private: false}}), target), /could not be read/)
     await assert.rejects(loadResearchAction(async () => ({data: {...source, attribute_list: []}}), target), /unsupported format/)
+  })
+
+  test('repairs a task with a missing description and rejects an incompatible note', async () => {
+    const target = await researchActionTarget(['person-task', 'person', 'task'], 'Find a record')
+    const fields = {scope: 'Civil records', rationale: 'Verify date', outcome: '', status: 'Open'}
+    let source
+    let note
+    let failCreate = false
+    let failDescriptionUpdate = false
+    let active = true
+    let deactivateOnRead = false
+    let deactivateOnCreate = false
+    const app = {
+      apiGet: async path => {
+        if (path.startsWith('/api/tags/')) return {data: [{name: 'ToDo', handle: 'tag'}]}
+        if (deactivateOnRead && pathNote(path)) active = false
+        const data = pathNote(path) ? note : source
+        return data ? {data, etag: '"revision"'} : {error: true, errorDetail: {status: 404}}
+      },
+      apiPost: async (path, payload) => {
+        if (path === '/api/notes/') {
+          if (failCreate) return {error: true}
+          note = payload
+          if (deactivateOnCreate) active = false
+        } else [source, note] = payload
+        return {}
+      },
+      apiPut: async (path, payload) => {
+        if (pathNote(path)) {
+          if (failDescriptionUpdate) return {error: true}
+          note = payload
+        } else source = payload
+        return {}
+      },
+    }
+    const isActive = () => active
+    await saveResearchAction(app, target, fields, null, isActive)
+    source = {...source, note_list: []}
+    const baseline = await loadResearchAction(app.apiGet, target)
+    const originalNote = note
+
+    note = {...note, private: false}
+    await assert.rejects(saveResearchAction(app, target, fields, baseline, isActive), /different task description/)
+    note = {...originalNote, text: {...originalNote.text, string: 'Different text'}}
+    await assert.rejects(saveResearchAction(app, target, fields, baseline, isActive), /different task description/)
+    note = undefined
+    failCreate = true
+    await assert.rejects(saveResearchAction(app, target, fields, baseline, isActive), /description could not be created/)
+    failCreate = false
+    await saveResearchAction(app, target, fields, baseline, isActive)
+    assert.deepEqual(source.note_list, [note.handle])
+
+    source = {...source, note_list: []}
+    const detached = await loadResearchAction(app.apiGet, target)
+    await saveResearchAction(app, target, fields, detached, isActive)
+    assert.deepEqual(source.note_list, [originalNote.handle])
+
+    const attached = await loadResearchAction(app.apiGet, target)
+    const nativeDescription = {...originalNote, text: {...originalNote.text, tags: undefined}}
+    note = nativeDescription
+    await saveResearchAction(app, target, fields, {...attached, source: {...attached.source, attribute_list: []}}, isActive)
+    const unrelatedNote = {...attached, source: {...source, note_list: ['manual']}}
+    await saveResearchAction(app, target, fields, unrelatedNote, isActive)
+    assert.deepEqual(source.note_list, ['manual'])
+    note = undefined
+    await assert.rejects(saveResearchAction(app, target, fields, attached, isActive), /could not open the task description/)
+    note = originalNote
+    failDescriptionUpdate = true
+    await assert.rejects(saveResearchAction(app, target, {...fields, notes: 'New notes'}, attached, isActive),
+      /did not confirm the description update/)
+    failDescriptionUpdate = false
+    const interrupted = await loadResearchAction(app.apiGet, target)
+    await saveResearchAction(app, target, {...fields, notes: 'New notes'}, interrupted, isActive)
+    assert.match(note.text.string, /New notes/)
+
+    note = undefined
+    const legacy = {...baseline, source: {...baseline.source, note_list: undefined, tag_list: undefined, attribute_list: undefined}}
+    deactivateOnRead = true
+    assert.equal(await saveResearchAction(app, target, fields, legacy, isActive), null)
+    deactivateOnRead = false
+    active = true
+    deactivateOnCreate = true
+    assert.equal(await saveResearchAction(app, target, fields, legacy, isActive), null)
   })
 
   test('reports missing task writes and discards a response after the active session changes', async () => {

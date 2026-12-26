@@ -1,3 +1,4 @@
+import {livingEstimateCases} from './living-estimate-cases.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {isResearchDone, loadEvidence, loadResearch, loadSpouses, setResearchDone} from '../src/api.js'
@@ -353,3 +354,5 @@ test('uses the native living estimate for a recorded, dated birth when death app
     byHandle([]), byHandle([birth, death]), {probablyLiving: true})
   assert.equal(checklist.items.find(item => item.label === 'Death').event, death)
 })
+
+livingEstimateCases(test, assert)
