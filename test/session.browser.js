@@ -96,6 +96,7 @@ try {
       citations: [{handle: 'citation', source_handle: 'source', page: 'Page 42', media_list: [{ref: 'scan'}]}],
       sources: [{handle: 'source', title: 'Synthetic register'}],
     }
+    window.syntheticRecords = records
     // A long synthetic line reaches grouped ranges in the deep pedigree view.
     let child = records.people[1]
     for (let generation = 2; generation <= 8; generation++) {
@@ -153,6 +154,15 @@ try {
   })
   await page.waitForFunction(() => window.view.renderRoot.activeElement?.id === 'selected-checklist')
   const detail = main.getByRole('region', {name: 'Vital record checklist'})
+  await page.evaluate(() => { window.syntheticRecords.citations[0].media_list = [] })
+  await detail.getByRole('button', {name: 'Refresh citations'}).click()
+  await detail.getByRole('button', {name: 'Refresh citations'}).waitFor()
+  assert.match(await detail.innerText(), /Needs citation/)
+  assert.equal(await page.evaluate(() => window.view.selected.person.handle), 'parent')
+  await page.evaluate(() => { window.syntheticRecords.citations[0].media_list = [{ref: 'scan'}] })
+  await detail.getByRole('button', {name: 'Refresh citations'}).click()
+  await detail.getByRole('button', {name: 'Refresh citations'}).waitFor()
+  assert.match(await detail.innerText(), /Citation with media/)
   const desktop = page.viewportSize()
   await page.setViewportSize({width: 390, height: 800})
   assert.equal(await main.locator('.branch-scroll').evaluate(node => node.scrollWidth <= node.clientWidth), true)

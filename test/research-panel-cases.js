@@ -1,5 +1,61 @@
 import {taskControl} from '../src/task-controls.js'
 
+export async function exerciseCitationRefresh(view, assert) {
+  const person = {handle: 'p', gramps_id: 'I1', family_list: ['f'], event_ref_list: [{ref: 'e'}]}
+  const records = {people: [person], families: [{handle: 'f', father_handle: 'p', type: 'Married'}],
+    events: [{handle: 'e', type: 'Birth', citation_list: ['c']}], citations: [{handle: 'c', media_list: [{}]}]}
+  let mode = 'ok'
+  let release
+  const app = {permissions: {}, apiGet: async path => {
+    if (mode === 'wait') await new Promise(resolve => { release = resolve })
+    if (mode === 'fail') return {error: true}
+    const url = new URL(path, 'http://example.test')
+    const kind = url.pathname.split('/')[2]
+    const handles = url.searchParams.get('handles')?.split(',')
+    return {data: (records[kind] ?? []).filter(record => handles ? handles.includes(record.handle) : record.gramps_id === url.searchParams.get('gramps_id'))}
+  }}
+  const slot = {key: '', person}
+  view.appState = app
+  view.selected = slot
+  view.result = {root: person, rows: [[slot]], events: new Map(), citations: new Map(), families: new Map(), checklists: new Map()}
+  await view.refreshCitations()
+  assert.equal(view.result.checklists.get('p').cited, 1)
+  assert.equal(view.result.citations.has('c'), true)
+  assert.equal(view.rootPerson.handle, 'p')
+  records.events[0].citation_list = undefined
+  await view.refreshCitations()
+  assert.equal(view.result.checklists.get('p').cited, 0)
+  mode = 'fail'
+  await view.refreshCitations()
+  assert.equal(view.citationRefreshProblem, true)
+  assert.match(textOf(view.renderSelection()), /Citations could not be refreshed/)
+  mode = 'wait'
+  const pending = view.refreshCitations()
+  assert.match(textOf(view.renderSelection()), /Refreshing citations/)
+  await view.refreshCitations()
+  view.selected = undefined
+  mode = 'ok'
+  release()
+  await pending
+  await view.refreshCitations()
+  assert.equal(view.citationRefresh, undefined)
+  view.selected = slot
+  mode = 'ok'
+  records.people = []
+  await view.refreshCitations()
+  assert.equal(view.citationRefreshProblem, true)
+  records.people = [person]
+  mode = 'wait'
+  const obsolete = view.refreshCitations()
+  view.selected = undefined
+  view.citationRefresh = {}
+  mode = 'fail'
+  release()
+  await obsolete
+  assert.equal(view.citationRefreshProblem, undefined)
+  assert.ok(view.citationRefresh)
+}
+
 function textOf(value) {
   if (Array.isArray(value)) return value.map(textOf).join(' ')
   if (value && typeof value === 'object' && value.strings) return value.strings.map((part, index) => part + textOf(value.values[index])).join('')

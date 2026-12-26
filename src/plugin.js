@@ -2,7 +2,7 @@ import {LitElement, html, nothing} from 'lit'
 import {repeat} from 'lit/directives/repeat.js'
 import {
   mdiAccount, mdiAccountMultiple, mdiCheck, mdiExclamation, mdiHelp, mdiAlertCircleOutline, mdiBookmark, mdiCalendar, mdiChevronRight, mdiFileDocumentEditOutline, mdiFormatListChecks,
-  mdiCheckCircleOutline, mdiClipboardSearchOutline, mdiCloseCircleOutline, mdiHelpCircleOutline, mdiImageOffOutline, mdiMagnify, mdiMinusCircleOutline, mdiTextBoxOutline,
+  mdiCheckCircleOutline, mdiClipboardSearchOutline, mdiCloseCircleOutline, mdiHelpCircleOutline, mdiImageOffOutline, mdiMagnify, mdiMinusCircleOutline, mdiRefresh, mdiTextBoxOutline,
 } from '@mdi/js'
 import {claimReviewTarget, describeReviewChanges, isResearchDone, loadAttachedClaimReview, loadClaimReview, loadEvidence, loadResearchTasks, loadResearch, loadResearchAction, loadReviewNotes, loadSpouses, researchActionTarget, saveClaimReview, saveResearchAction, setResearchDone} from './api.js'
 import {summarizeGeneration} from './overview.js'
@@ -192,6 +192,8 @@ class ResearchProgress extends LitElement {
     evidenceProblem: {state: true},
     completionWrite: {state: true},
     completionProblem: {state: true},
+    citationRefresh: {state: true},
+    citationRefreshProblem: {state: true},
   }
 
   constructor() {
@@ -423,11 +425,13 @@ class ResearchProgress extends LitElement {
   }
 
   async select(slot, {writeHistory = true} = {}) {
+    const selectionRequest = this.selectionRequest = {}
     this.claimPanel = undefined
     this.reviewStatuses = new Map()
     this.actionPanel = undefined
     this.personTasksPanel = undefined
     this.selected = slot
+    this.citationRefreshProblem = undefined
     this.taskWriteProblem = undefined
     if (writeHistory) this.writeView()
     this.completionProblem = undefined
@@ -451,12 +455,12 @@ class ResearchProgress extends LitElement {
         if (!event) return
         const kind = family ? 'families' : 'events'
         const notes = await loadReviewNotes(app.apiGet, `/api/${kind}/${encodeURIComponent(record.handle)}`)
-        if (!notes.size || this.selected !== slot || this.appState !== app) return
+        if (!notes.size || this.selected !== slot || this.appState !== app || this.selectionRequest !== selectionRequest) return
         const load = async citation => {
           const key = citation ? citationReviewKey(event, family, citation) : record
           const target = await claimReviewTarget(event, family, alternatives, app.apiGet, citation)
           const saved = await loadAttachedClaimReview(app.apiGet, target, notes)
-          if (saved && this.selected === slot && this.appState === app && !reviews.has(key)) {
+          if (saved && this.selected === slot && this.appState === app && this.selectionRequest === selectionRequest && !reviews.has(key)) {
             reviews.set(key, this.reviewStatus(saved, target))
             this.requestUpdate()
           }
@@ -469,10 +473,43 @@ class ResearchProgress extends LitElement {
       loadEvidence(this.appState.apiGet, items, this.result.citations),
       loadSpouses(this.appState.apiGet, items),
     ])
-    if (this.selected !== slot) return
+    if (this.selected !== slot || this.appState !== app || this.selectionRequest !== selectionRequest) return
     if (evidence.status === 'fulfilled') this.evidence = evidence.value
     else this.evidenceProblem = true
     if (spouses.status === 'fulfilled') this.spouses = spouses.value
+  }
+
+  async refreshCitations() {
+    const slot = this.selected
+    const app = this.appState
+    const result = this.result
+    if (!slot?.person || this.citationRefresh) return
+    const request = {}
+    this.citationRefresh = request
+    this.citationRefreshProblem = undefined
+    try {
+      const fresh = await loadResearch(app.apiGet, slot.person.gramps_id, 0, {
+        allowLivingEstimate: app.permissions?.canViewPrivate,
+      })
+      if (this.selected !== slot || this.appState !== app || this.result !== result) return
+      if (!fresh || fresh.root.handle !== slot.person.handle) throw new Error('Person unavailable')
+      for (const [handle, event] of fresh.events) result.events.set(handle, event)
+      for (const event of fresh.events.values()) {
+        for (const handle of event.citation_list ?? []) result.citations.delete(handle)
+      }
+      for (const [handle, citation] of fresh.citations) result.citations.set(handle, citation)
+      for (const [handle, family] of fresh.families) result.families.set(handle, family)
+      result.checklists.set(fresh.root.handle, fresh.checklists.get(fresh.root.handle))
+      for (const row of result.rows) for (const entry of row) {
+        if (entry.person?.handle === fresh.root.handle) entry.person = fresh.root
+      }
+      if (result.root.handle === fresh.root.handle) this.rootPerson = result.root = fresh.root
+      await this.select(slot, {writeHistory: false})
+    } catch {
+      if (this.selected === slot && this.appState === app && this.result === result) this.citationRefreshProblem = true
+    } finally {
+      if (this.citationRefresh === request) this.citationRefresh = undefined
+    }
   }
 
   async toggleDone(person) {
@@ -894,17 +931,21 @@ class ResearchProgress extends LitElement {
           <h2 id="selected-checklist" tabindex="-1">${personName(person)}</h2>
           ${this.link('person', person, 'Open person in Gramps')}
           <div class="detail-actions">
+            <button type="button" class="detail-action icon-action" ?disabled=${Boolean(this.citationRefresh)}
+              @click=${this.refreshCitations}><grampsjs-icon .path=${mdiRefresh} color="currentColor" aria-hidden="true"></grampsjs-icon>${this.citationRefresh ? 'Refreshing citations…' : 'Refresh citations'}</button>
             ${key && person.gramps_id && person.gramps_id !== this.rootId
               ? html`<button type="button" class="detail-action" @click=${() => this.setRoot(person)}>Set as root</button>`
               : nothing}
             ${this.canMarkDone ? html`
-              <button type="button" class="detail-action completion-button" aria-pressed=${isResearchDone(person)}
+              <button type="button" class="detail-action completion-button icon-action" aria-pressed=${isResearchDone(person)}
                 ?disabled=${this.completionWrite} @click=${() => this.toggleDone(person)}>
-                ${isResearchDone(person) ? '✓ Person research done · Reopen' : 'Mark person research done'}
+                <grampsjs-icon .path=${mdiCheck} color="currentColor" aria-hidden="true"></grampsjs-icon>
+                ${isResearchDone(person) ? 'Person research done · Reopen' : 'Mark person research done'}
               </button>
             ` : isResearchDone(person) ? html`<span class="done-label">✓ Person research done</span>` : nothing}
           </div>
         </div>
+        ${this.citationRefreshProblem ? html`<p role="alert">Citations could not be refreshed. Try again.</p>` : nothing}
         ${this.completionProblem?.handle === person.handle
           ? html`<p role="alert">The research status could not be saved. Try again.</p>` : nothing}
         <p class="detail-summary">

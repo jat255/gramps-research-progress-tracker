@@ -1,7 +1,7 @@
 import {livingEstimateCases} from "./living-estimate-cases.js"
 import {claimReviewCases} from './claim-review-cases.js'
 import {researchActionCases} from './research-action-cases.js'
-import {exerciseOverviewScrolling, exerciseResearchPanelContract, exerciseTaskPriorityOptions} from './research-panel-cases.js'
+import {exerciseCitationRefresh, exerciseOverviewScrolling, exerciseResearchPanelContract, exerciseTaskPriorityOptions} from './research-panel-cases.js'
 
 export {register} from '../src/plugin.js'
 
@@ -31,6 +31,7 @@ export async function exerciseResearchContracts() {
   const cases = []
   const test = (name, run) => cases.push({name, run})
   test('shows native task priorities and preserves custom values', () => exerciseTaskPriorityOptions(assert))
+  test('refreshes citations', () => exerciseCitationRefresh(document.createElement('research-progress-overview'), assert))
   claimReviewCases(test, assert)
   livingEstimateCases(test, assert)
   researchActionCases(test, assert)

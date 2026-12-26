@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {register} from '../src/plugin.js'
 import {styles} from '../src/styles.js'
-import {exerciseOverviewScrolling, exerciseResearchPanelContract, exerciseTaskPriorityOptions} from './research-panel-cases.js'
+import {exerciseCitationRefresh, exerciseOverviewScrolling, exerciseResearchPanelContract, exerciseTaskPriorityOptions} from './research-panel-cases.js'
 
 function textOf(value) {
   if (Array.isArray(value)) return value.map(textOf).join(' ')
@@ -18,6 +18,11 @@ async function makeView() {
   globalThis.MutationObserver ??= class { observe() {} disconnect() {} }
   return {view: new (customElements.get(registrations[0].tag))(), registration: registrations[0]}
 }
+
+test('refreshes citation data and handles failed and stale requests', async () => {
+  const {view} = await makeView()
+  await exerciseCitationRefresh(view, assert)
+})
 
 test('registers the host view and its responsive styles', async () => {
   const {view, registration} = await makeView()
