@@ -147,6 +147,66 @@ test('loads, selects, changes root, and handles missing and failed records', asy
   assert.equal(view.problem, 'The chart could not load. Try refreshing.')
 })
 
+test('shows vitals before living checks and reuses the checklist on return', async t => {
+  const {window} = browserEnvironment(t, '/plugin/research-progress/overview?root=I1&generations=1&selected=')
+  const {view} = await makeView()
+  const person = {handle: 'p', gramps_id: 'I1', event_ref_list: [{ref: 'birth'}]}
+  let releaseLiving
+  const apiGet = async path => {
+    if (path.startsWith('/api/living/')) return new Promise(resolve => { releaseLiving = resolve })
+    if (path.startsWith('/api/people/')) return {data: [person]}
+    if (path.startsWith('/api/events/')) return {data: [{handle: 'birth', type: 'Birth', profile: {date: '2000'}}]}
+    return {data: []}
+  }
+  view.active = true
+  view.appState = {apiGet, permissions: {canViewPrivate: true}, auth: {claims: {sub: 'first'}}}
+  const loading = view.restoreView()
+  assert.match(textOf(view.render()), /Loading ancestors/)
+  while (!releaseLiving) await Promise.resolve()
+  assert.ok(view.selected?.person)
+  assert.ok(view.result.checklists.has('p'))
+  assert.equal(view.loading, true)
+  releaseLiving({data: {living: true}})
+  await loading
+
+  const result = view.result
+  view.active = false
+  view.updated(new Map([['active', true]]))
+  view.active = true
+  await view.restoreView()
+  assert.equal(view.result, result)
+  assert.ok(view.personTasksPanel)
+
+  const chart = window.location
+  window.location = new URL('/person/I1', chart)
+  view.refresh({})
+  assert.equal(view.reloadOnReturn, true)
+  window.location = chart
+  releaseLiving = undefined
+  const reloading = view.restoreView()
+  while (!releaseLiving) await Promise.resolve()
+  releaseLiving({data: {living: false}})
+  await reloading
+  assert.notEqual(view.result, result)
+  let releaseEvents
+  view.appState = {...view.appState, apiGet: path => path.startsWith('/api/events/')
+    ? new Promise(resolve => { releaseEvents = resolve })
+    : apiGet(path)}
+  const replaced = view.load()
+  while (!releaseEvents) await Promise.resolve()
+  view.request = Symbol('replacement')
+  releaseEvents({data: [{handle: 'birth', type: 'Birth', profile: {date: '2000'}}]})
+  assert.equal(await replaced, false)
+  assert.equal(view.result.checklists, undefined)
+
+  const oldApp = view.appState
+  view.appState = {...oldApp, auth: {claims: {sub: 'second'}}}
+  view.renderRoot = {querySelector: () => null}
+  view.active = false
+  view.updated(new Map([['appState', oldApp]]))
+  assert.equal(view.result, undefined)
+})
+
 test('persists completion and reports failed writes', async t => {
   const {events} = browserEnvironment(t)
   const {view} = await makeView()
@@ -176,8 +236,8 @@ test('reacts to host lifecycle, theme, navigation, and preview events', async t 
   view.active = false
   view.result = {rows: []}
   view.updated(new Map([['active', true]]))
-  assert.equal(view.result, undefined)
-  assert.equal(resets, 1)
+  assert.deepEqual(view.result, {rows: []})
+  assert.equal(resets, 0)
   view.active = true
   let restored = 0
   view.restoreView = async () => { restored++ }
@@ -267,8 +327,16 @@ test('view actions change depth, navigate records, and toggle completion', async
   assert.equal(toggled, parent)
   let event
   view.dispatchEvent = value => { event = value }
-  handlers(view.link('person', {gramps_id: 'I 2'}, 'Open'), '@click=')[0]({currentTarget: {}})
+  handlers(view.link('person', {gramps_id: 'I 2'}, 'Open'), '@click=')[0]({currentTarget: {}, button: 0, preventDefault() {}})
   assert.equal(event.detail.path, 'person/I%202')
+  assert.match(textOf(view.link('person', {gramps_id: 'I 2'}, 'Open')), /href=\/person\/I%202/)
+  const click = handlers(view.link('person', {gramps_id: 'I 2'}, 'Open'), '@click=')[0]
+  event = undefined
+  for (const modifier of [{metaKey: true}, {ctrlKey: true}, {shiftKey: true}, {altKey: true},
+    {button: 1}, {defaultPrevented: true}]) {
+    click({currentTarget: {}, button: 0, ...modifier, preventDefault: () => assert.fail('Expected native navigation')})
+    assert.equal(event, undefined)
+  }
   let selectedSlot
   view.select = async slot => { selectedSlot = slot }
   const branchHandler = handlers(view.renderChart(), '@click=').find(fn => fn.toString().includes('this.branchKey = slot.key'))
@@ -392,7 +460,7 @@ test('shows named, completed, unavailable, and error states', async t => {
   view.evidenceProblem = true
   view.completionProblem = {handle: 'p'}
   let result = textOf(view.render())
-  for (const text of ['Alex Example Jr (1900)', 'Synthetic failure', 'Loading ancestors', 'Citation details could not load', 'research status could not be saved', 'excluded']) assert.match(result, new RegExp(text.replace(/[()]/g, '\\$&')))
+  for (const text of ['Alex Example Jr (1900)', 'Synthetic failure', 'Checking living status', 'Citation details could not load', 'research status could not be saved', 'excluded']) assert.match(result, new RegExp(text.replace(/[()]/g, '\\$&')))
   assert.match(result, /Done/)
   view.selected = {key: '1', state: 'review', child: person}
   assert.match(textOf(view.renderSelection()), /Review the available parent-family records/)
@@ -771,9 +839,9 @@ test('previews record links and suppresses navigation after a touch hold', async
   handle('contextmenu', {...touch, preventDefault: () => { prevented = true }})
   assert.equal(prevented, true)
   handle('pointerup', touch)
-  handle('click', {...touch, detail: 1})
+  handle('click', {...touch, button: 0, detail: 1, preventDefault() {}})
   assert.equal(events.at(-1).type, 'object:preview-show')
-  handle('click', {...touch, detail: 0})
+  handle('click', {...touch, button: 0, detail: 0, preventDefault() {}})
   assert.equal(events.at(-1).detail.path, 'event/E%2F1')
 })
 

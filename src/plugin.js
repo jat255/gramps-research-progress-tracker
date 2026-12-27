@@ -211,6 +211,7 @@ class ResearchProgress extends LitElement {
     this.refresh = event => {
       if (event.detail?.researchProgress === this) return
       if (this.active && viewUrl()) void this.restoreView({reload: true})
+      else this.reloadOnReturn = true
     }
   }
 
@@ -256,15 +257,22 @@ class ResearchProgress extends LitElement {
     const previous = changes.get('appState')
     const treeChanged = previous?.dbInfo?.database?.id !== this.appState?.dbInfo?.database?.id
     const permissionsChanged = previous?.permissions?.canViewPrivate !== this.appState?.permissions?.canViewPrivate
+    const accountChanged = previous?.auth?.claims?.sub !== this.appState?.auth?.claims?.sub
     if (changes.has('appState') && this.personTasksPanel?.app !== this.appState) {
       this.personTasksPanel = undefined
       this.actionPanel = undefined
-      if (this.active && !treeChanged && !permissionsChanged && this.selected?.person &&
+      if (this.active && !treeChanged && !permissionsChanged && !accountChanged && this.selected?.person &&
         this.appState?.permissions?.canViewPrivate) void this.openPersonTasks(this.selected.person, false)
     }
     const homeArrived = !this.rootId && !!this.appState?.settings?.homePerson
-    if ((changes.has('active') && !this.active) ||
-      (changes.has('appState') && (treeChanged || permissionsChanged || !this.appState?.apiGet))) {
+    if (changes.has('active') && !this.active) {
+      this.hidePersonPreview()
+      hideRecordPreview()
+      this.claimPanel = undefined
+      this.actionPanel = undefined
+      this.personTasksPanel = undefined
+    }
+    if (changes.has('appState') && (treeChanged || permissionsChanged || accountChanged || !this.appState?.apiGet)) {
       this.hidePersonPreview()
       this.result = undefined
       this.request = undefined
@@ -282,7 +290,7 @@ class ResearchProgress extends LitElement {
       this.renderRoot.querySelector('grampsjs-form-select-object')?.reset()
     }
     if (this.active && this.appState?.apiGet && (
-      changes.has('active') || (changes.has('appState') && (treeChanged || permissionsChanged || homeArrived || !previous?.apiGet))
+      changes.has('active') || (changes.has('appState') && (treeChanged || permissionsChanged || accountChanged || homeArrived || !previous?.apiGet))
     )) void this.restoreView()
   }
 
@@ -316,7 +324,8 @@ class ResearchProgress extends LitElement {
       return
     }
 
-    if (reload || !this.result || this.rootId !== rootId || this.depth !== view.depth) {
+    if (reload || this.reloadOnReturn || !this.result || this.rootId !== rootId || this.depth !== view.depth) {
+      this.reloadOnReturn = false
       this.rootId = rootId
       this.depth = view.depth
       if (this.rootPerson?.gramps_id !== rootId) this.rootPerson = undefined
@@ -325,7 +334,12 @@ class ResearchProgress extends LitElement {
       })
       return
     }
+    const previousSelection = this.selected
     this.applyView(view)
+    if (previousSelection && previousSelection === this.selected && this.result.checklists &&
+        previousSelection.person && this.appState.permissions?.canViewPrivate && !this.personTasksPanel) {
+      void this.openPersonTasks(previousSelection.person, false)
+    }
   }
 
   applyView(view) {
@@ -381,6 +395,11 @@ class ResearchProgress extends LitElement {
         return apiGet(path)
       }, this.rootId, this.depth, {
         allowLivingEstimate: this.appState.permissions?.canViewPrivate,
+        onVitals: vitals => {
+          if (this.request !== request || !viewUrl()) return
+          this.result = vitals
+          if (this.selected?.person) void this.loadSelection(this.selected, this.selectionRequest)
+        },
         onPedigree: pedigree => {
           if (this.request !== request) return
           this.result = pedigree
@@ -394,10 +413,11 @@ class ResearchProgress extends LitElement {
         this.selected = undefined
         return false
       }
+      const vitalsShown = Boolean(this.result?.checklists)
       this.result = result
       this.rootPerson = result?.root
       if (!result) this.problem = 'No visible person matches that Gramps ID.'
-      if (this.selected?.person) void this.loadSelection(this.selected, this.selectionRequest)
+      if (!vitalsShown && this.selected?.person) void this.loadSelection(this.selected, this.selectionRequest)
       return Boolean(result)
     } catch {
       if (this.request === request) this.problem = this.result
@@ -464,7 +484,8 @@ class ResearchProgress extends LitElement {
   }
 
   async loadSelection(slot, selectionRequest) {
-    const {items} = this.result.checklists.get(slot.person.handle)
+    const result = this.result
+    const {items} = result.checklists.get(slot.person.handle)
     const reviews = this.reviewStatuses
     const app = this.appState
     if (app.permissions?.canViewPrivate) {
@@ -480,25 +501,25 @@ class ResearchProgress extends LitElement {
         if (!event) return
         const kind = family ? 'families' : 'events'
         const notes = await loadReviewNotes(app.apiGet, `/api/${kind}/${encodeURIComponent(record.handle)}`)
-        if (!notes.size || this.selected !== slot || this.appState !== app || this.selectionRequest !== selectionRequest) return
+        if (!notes.size || this.selected !== slot || this.result !== result || this.selectionRequest !== selectionRequest) return
         const load = async citation => {
           const key = citation ? citationReviewKey(event, family, citation) : record
           const target = await claimReviewTarget(event, family, alternatives, app.apiGet, citation)
           const saved = await loadAttachedClaimReview(app.apiGet, target, notes)
-          if (saved && this.selected === slot && this.appState === app && this.selectionRequest === selectionRequest && !reviews.has(key)) {
+          if (saved && this.selected === slot && this.result === result && this.selectionRequest === selectionRequest && !reviews.has(key)) {
             reviews.set(key, this.reviewStatus(saved, target))
             this.requestUpdate()
           }
         }
         await Promise.allSettled([load(), ...(event.citation_list ?? [])
-          .filter(handle => this.result.citations.has(handle)).map(load)])
+          .filter(handle => result.citations.has(handle)).map(load)])
       }))
     }
     const [evidence, spouses] = await Promise.allSettled([
-      loadEvidence(this.appState.apiGet, items, this.result.citations),
-      loadSpouses(this.appState.apiGet, items),
+      loadEvidence(app.apiGet, items, result.citations),
+      loadSpouses(app.apiGet, items),
     ])
-    if (this.selected !== slot || this.appState !== app || this.selectionRequest !== selectionRequest) return
+    if (this.selected !== slot || this.result !== result || this.selectionRequest !== selectionRequest) return
     if (evidence.status === 'fulfilled') this.evidence = evidence.value
     else this.evidenceProblem = true
     if (spouses.status === 'fulfilled') this.spouses = spouses.value
@@ -580,9 +601,10 @@ class ResearchProgress extends LitElement {
 
   link(type, object, label) {
     if (!object?.gramps_id) return nothing
+    const path = `${type}/${encodeURIComponent(object.gramps_id)}`
     const preview = ['citation', 'event', 'family', 'person'].includes(type)
     return html`
-      <button type="button" class=${type === 'task' ? 'task-native-link' : 'record-link'} aria-label=${label} title=${label}
+      <a href=${`/${path}`} class=${type === 'task' ? 'task-native-link' : 'record-link'} aria-label=${label} title=${label}
         @pointerenter=${preview ? event => {
           if (event.pointerType === 'mouse') showRecordPreview(event.currentTarget, type, object.gramps_id)
         } : nothing}
@@ -607,15 +629,21 @@ class ResearchProgress extends LitElement {
           const button = event.currentTarget
           const held = recordHolds.get(button)?.opened
           recordHolds.delete(button)
-          if (held && event.detail !== 0) return
+          if (held && event.detail !== 0) {
+            event.preventDefault()
+            return
+          }
+          if (event.defaultPrevented || event.button !== 0 ||
+              event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+          event.preventDefault()
           this.dispatchEvent(new CustomEvent('nav', {
-            detail: {path: `${type}/${encodeURIComponent(object.gramps_id)}`},
+            detail: {path},
             bubbles: true,
             composed: true,
           }))
         }}>
         ${type === 'task' ? label : html`<grampsjs-icon .path=${recordIcons[type]} color="currentColor" aria-hidden="true"></grampsjs-icon>`}
-      </button>
+      </a>
     `
   }
 
@@ -653,8 +681,8 @@ class ResearchProgress extends LitElement {
           </header>
           ${this.renderLegend(this.depth > detailedDepth)}
         </dialog>` : nothing}
-        ${this.loading ? html`<p role="status">${this.result && !this.result.checklists
-          ? 'Loading vital records and citations…' : 'Loading ancestors…'}</p>` : nothing}
+        ${this.loading ? html`<p role="status">${!this.result ? 'Loading ancestors…' : this.result.checklists
+          ? 'Checking living status…' : 'Loading vital records and citations…'}</p>` : nothing}
         ${this.problem ? html`<p role="alert">${this.problem}</p>` : nothing}
         ${this.result ? this.renderChart() : nothing}
         ${this.selected ? this.renderSelection() : nothing}

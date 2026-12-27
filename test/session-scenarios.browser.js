@@ -62,7 +62,7 @@ export async function exerciseRecordVariants(page, main) {
     'Check the status of this union.', '✓ Person research done',
   ]) assert.match(await detail.innerText(), new RegExp(message))
   const birthItem = detail.locator('.checklist-item').first()
-  const citations = birthItem.getByRole('button', {name: 'Open citation', exact: true})
+  const citations = birthItem.getByRole('link', {name: 'Open citation', exact: true})
   const citationButton = citations.first()
   await page.evaluate(() => {
     if (!customElements.get('grampsjs-object-preview')) {
@@ -75,9 +75,9 @@ export async function exerciseRecordVariants(page, main) {
   for (const [button, type, id] of [
     [citationButton, 'citation', 'C1'],
     [citations.nth(1), 'citation', 'C2'],
-    [birthItem.getByRole('button', {name: 'Open event in Gramps', exact: true}), 'event', 'E1'],
-    [detail.getByRole('button', {name: 'Open family in Gramps', exact: true}).first(), 'family', 'F1'],
-    [detail.getByRole('button', {name: 'Open person in Gramps', exact: true}), 'person', 'I1'],
+    [birthItem.getByRole('link', {name: 'Open event in Gramps', exact: true}), 'event', 'E1'],
+    [detail.getByRole('link', {name: 'Open family in Gramps', exact: true}).first(), 'family', 'F1'],
+    [detail.getByRole('link', {name: 'Open person in Gramps', exact: true}), 'person', 'I1'],
   ]) {
     await button.hover()
     assert.deepEqual(await page.evaluate(() => {
@@ -106,7 +106,7 @@ export async function exerciseRecordVariants(page, main) {
     button.dispatchEvent(menu)
     const {detail} = await preview
     button.dispatchEvent(new PointerEvent('pointerup', touch))
-    button.dispatchEvent(new MouseEvent('click', {detail: 1, bubbles: true}))
+    button.dispatchEvent(new MouseEvent('click', {detail: 1, bubbles: true, cancelable: true}))
     return {pinned: detail.pinned, nav: window.navPath, suppressedMenu: menu.defaultPrevented}
   })
   assert.deepEqual(holdResult, {pinned: true, nav: null, suppressedMenu: true})
@@ -116,7 +116,7 @@ export async function exerciseRecordVariants(page, main) {
     ['Open alternate event in Gramps', 'event/E2'],
     ['Open citation', 'citation/C1'],
   ]) {
-    await birthItem.getByRole('button', {name: label, exact: true}).first().click()
+    await birthItem.getByRole('link', {name: label, exact: true}).first().click()
     assert.equal(await page.evaluate(() => window.navPath), path)
   }
 
@@ -370,6 +370,22 @@ export async function exerciseSessionChanges(page, main) {
     finishEvents({data: []})
     checks.staleResult = await loading
 
+    const birth = {handle: 'birth', type: 'Birth', profile: {date: '1990'}}
+    view.appState = {...app, apiGet: async path => {
+      if (path.startsWith('/api/events/')) return new Promise(resolve => { finishEvents = resolve })
+      if (path.startsWith('/api/living/')) return {data: {living: true}}
+      return apiGet(path)
+    }}
+    for (const replaced of [false, true]) {
+      finishEvents = undefined
+      const chartLoad = view.load()
+      await waitForRequest(() => finishEvents, 'dated birth')
+      if (replaced) view.request = Symbol('replacement')
+      finishEvents({data: [birth]})
+      checks[replaced ? 'replacedVitals' : 'unselectedVitals'] = await chartLoad
+    }
+    view.result = undefined
+
     // Completion conflicts are retried with a fresh revision when the initial write fails.
     let readCount = 0
     const revisions = []
@@ -447,7 +463,7 @@ export async function exerciseSessionChanges(page, main) {
   assert.deepEqual(outcomes, {
     offRouteChart: 'D1', staleRequest: false, detachedResult: undefined, obsoleteUrl: '/person/I1', obsoleteSelection: undefined,
     offRouteRoot: null, stalePedigree: false, offRoutePedigree: undefined,
-    staleResult: false, revisions: ['"1"', '"2"'], alreadyDoneWrites: 2,
+    staleResult: false, unselectedVitals: true, replacedVitals: false, revisions: ['"1"', '"2"'], alreadyDoneWrites: 2,
     missingRevision: 'root', concurrentWrites: [1, 1], oldTreeWrite: undefined, oldTreeError: undefined, touchPreview: undefined,
     otherAnchorIgnored: true, emptySlot: true,
   })
@@ -530,7 +546,7 @@ export async function exerciseResearchWorkflow(page, main) {
     window.workflowNavPath = null
     window.view.addEventListener('nav', event => { window.workflowNavPath = event.detail.path }, {once: true})
   })
-  await detail.getByRole('button', {name: 'Open birth event in Gramps', exact: true}).click()
+  await detail.getByRole('link', {name: 'Open birth event in Gramps', exact: true}).click()
   assert.equal(await page.evaluate(() => window.workflowNavPath), 'event/E1')
   await detail.getByRole('button', {name: 'Create research task', exact: true}).click()
   const recommendedTask = detail.getByRole('dialog')

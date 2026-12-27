@@ -497,6 +497,7 @@ export const styles = css`
     background: transparent;
     color: var(--md-sys-color-primary, #155f4b);
   }
+  a.record-link { text-decoration: none; }
   .record-link:hover {
     background: color-mix(in srgb, currentColor 12%, transparent);
   }

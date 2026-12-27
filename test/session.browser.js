@@ -49,14 +49,18 @@ try {
     const records = {
       people: [root, privatePerson],
       families: [{handle: 'family', father_handle: 'private', mother_handle: '', child_ref_list: [{ref: 'root', frel: 'Birth', mrel: 'Birth'}]}],
-      events: [{handle: 'birth', type: 'Birth', citation_list: ['citation']}],
+      events: [{handle: 'birth', type: 'Birth', profile: {date: '1990'}, citation_list: ['citation']}],
       citations: [{handle: 'citation', source_handle: 'source', page: 'Private locator', media_list: [{ref: 'media'}]}],
     }
     window.releaseEvidence = null
     window.releaseCitations = null
+    window.releaseLiving = null
     const api = role => async path => {
       const url = new URL(path, location.origin)
       const kind = url.pathname.split('/')[2]
+      if (kind === 'living' && role === 'owner') {
+        return new Promise(resolve => { window.releaseLiving = () => resolve({data: {living: true}}) })
+      }
       if (kind === 'sources' && role === 'owner') {
         return new Promise(resolve => { window.releaseEvidence = () => resolve({data: [{handle: 'source', title: 'Private source'}]}) })
       }
@@ -68,7 +72,7 @@ try {
       return {data: role === 'guest' && kind === 'people' ? values.filter(person => person.handle !== 'private') : values}
     }
     window.view = document.querySelector('research-progress-overview')
-    window.makeState = role => ({apiGet: api(role), dbInfo: {database: {id: 'tree'}}, permissions: {canViewPrivate: role === 'owner'}, settings: {homePerson: 'I1'}})
+    window.makeState = role => ({apiGet: api(role), dbInfo: {database: {id: 'tree'}}, permissions: {canViewPrivate: role === 'owner'}, settings: {homePerson: 'I1'}, auth: {claims: {sub: role}}})
     window.view.appState = window.makeState('owner')
     window.view.active = true
   })
@@ -85,6 +89,8 @@ try {
   await page.evaluate(() => window.releaseCitations())
   await page.waitForFunction(() => window.releaseEvidence !== null)
   await page.locator('.checklist').waitFor()
+  await page.getByRole('status').getByText('Checking living status…').waitFor()
+  await page.evaluate(() => window.releaseLiving())
   assert.equal(await chart.getByRole('button', {name: /Private Ancestor.*Vitals unassessed/}).count(), 0)
   assert.match(await page.locator('research-progress-overview main').innerText(), /Private Ancestor/)
   await page.evaluate(async () => {
@@ -193,8 +199,46 @@ try {
     window.navPath = null
     window.view.addEventListener('nav', event => { window.navPath = event.detail.path })
   })
-  await detail.getByRole('button', {name: 'Open person in Gramps'}).click()
+  const personLink = detail.getByRole('link', {name: 'Open person in Gramps'})
+  const checklistUrl = page.url()
+  const [newTab] = await Promise.all([
+    page.context().waitForEvent('page'),
+    personLink.click({button: 'middle'}),
+  ])
+  await newTab.waitForURL('**/person/I2')
+  assert.equal(page.url(), checklistUrl)
+  assert.equal(await page.evaluate(() => window.navPath), null)
+  await newTab.close()
+  for (const modifier of [{metaKey: true}, {ctrlKey: true}, {shiftKey: true}, {altKey: true}]) {
+    assert.equal(await personLink.evaluate((link, modifier) => {
+      const click = new MouseEvent('click', {bubbles: true, cancelable: true, ...modifier})
+      let intercepted
+      link.addEventListener('click', event => {
+        intercepted = event.defaultPrevented
+        event.preventDefault()
+      }, {once: true})
+      link.dispatchEvent(click)
+      return intercepted
+    }, modifier), false)
+  }
+  await personLink.click()
   assert.equal(await page.evaluate(() => window.navPath), 'person/I2')
+  for (const changed of [false, true]) {
+    await page.evaluate(async changed => {
+      const view = window.view
+      window.previousChecklist = view.result
+      history.pushState(null, '', '/person/I2')
+      view.active = false
+      view.appState = {...view.appState}
+      await view.updateComplete
+      if (changed) window.dispatchEvent(new Event('db:changed'))
+      history.back()
+    }, changed)
+    await page.waitForURL(checklistUrl)
+    await page.evaluate(() => { window.view.active = true })
+    await detail.locator('.checklist').waitFor()
+    assert.equal(await page.evaluate(() => window.view.result === window.previousChecklist), !changed)
+  }
   await page.evaluate(() => { window.failEvidence = true })
   await main.getByRole('button', {name: /Parent not recorded\./}).first().click()
   await main.getByRole('button', {name: /Sam Parent\./}).first().click()

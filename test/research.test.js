@@ -339,11 +339,19 @@ test('uses the native living estimate for a recorded, dated birth when death app
   })
   for (const result of [{data: {living: true}}, {data: {living: false}}, {error: true}]) {
     const lookups = []
+    let initialDeath
     const research = await loadResearch(async path => {
       if (path !== '/api/living/root') return apiGet(path)
       lookups.push(path)
       return result
-    }, 'root', 0, {allowLivingEstimate: true})
+    }, 'root', 0, {
+      allowLivingEstimate: true,
+      onVitals: ({checklists}) => {
+        assert.equal(lookups.length, 0)
+        initialDeath = checklists.get('root').items.find(item => item.label === 'Death')
+      },
+    })
+    assert.equal(initialDeath.state, 'review')
     assert.equal(research.checklists.get('root').items.some(item => item.label === 'Death'), !result.data?.living)
     assert.equal(research.checklists.get('root').applicable, 2)
     assert.equal(lookups.length, 1)

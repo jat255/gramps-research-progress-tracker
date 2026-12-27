@@ -19,7 +19,7 @@ async function collect(apiGet, type, handles, seen, records, profile) {
   }
 }
 
-export async function loadResearch(apiGet, rootId, depth, {allowLivingEstimate = false, onPedigree} = {}) {
+export async function loadResearch(apiGet, rootId, depth, {allowLivingEstimate = false, onPedigree, onVitals} = {}) {
   const [root] = await list(apiGet, 'people', {gramps_id: rootId, profile: 'self'}, {allowNotFound: true})
   if (!root) return null
 
@@ -55,22 +55,24 @@ export async function loadResearch(apiGet, rootId, depth, {allowLivingEstimate =
   const checklists = new Map([...people].map(([handle, person]) => [
     handle, vitalChecklist(person, families, events, {citations}),
   ]))
+  const result = {root, rows, checklists, citations, events, families}
   if (allowLivingEstimate) {
     const candidates = [...checklists].filter(([, {items}]) => {
       const [birth, death] = items
       return birth.event?.type === 'Birth' && death.state === 'review' &&
         /\b[0-9]{4}\b/.test(birth.event.profile?.date ?? birth.event.date?.text ?? '')
     })
+    if (candidates.length) onVitals?.(result)
     for (let index = 0; index < candidates.length; index += 8) {
-      await Promise.allSettled(candidates.slice(index, index + 8).map(async ([handle]) => {
+      await Promise.allSettled(candidates.slice(index, index + 8).map(async ([handle, checklist]) => {
         const {data, error} = await apiGet(`/api/living/${encodeURIComponent(handle)}`)
-        if (!error && data?.living === true) {
+        if (!error && data?.living === true && checklists.get(handle) === checklist) {
           checklists.set(handle, vitalChecklist(people.get(handle), families, events, {citations, probablyLiving: true}))
         }
       }))
     }
   }
-  return {root, rows, checklists, citations, events, families}
+  return result
 }
 
 export async function loadEvidence(apiGet, items, chartCitations) {
