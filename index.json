@@ -7,6 +7,13 @@
       "description": "Find gaps in the vital records and evidence for your ancestors.",
       "versions": [
         {
+          "version": "0.2.3",
+          "pluginApi": "1.0",
+          "sha": "d58637fe97895bb28bd7ea29d86860247bb59058",
+          "sha256": "c29f3c496273aaaae1182ba3066f4331865392cefa67f8604871d0efc63932e5",
+          "notes": "- Return to an already-loaded checklist without waiting for the pedigree to reload after opening a record.\n- Open person, family, event, citation, and task links in new tabs with Cmd/Ctrl-click, middle-click, or the browser context menu.\n- Start using the checklist while living-status checks finish.\n"
+        },
+        {
           "version": "0.2.2",
           "pluginApi": "1.0",
           "sha": "dbeab9a7c7552a2f9b033455885898df05b6136a",
